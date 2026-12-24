@@ -206,7 +206,7 @@ impl Office {
                 let to = &x.to;
                 // Lines close at the start, so when a game is moved up, the order leaves.
                 if self.m.event(&to.cat, &to.event).await.is_ok_and(|ev| ev.start < to.start - 60_000) { a().leave(&o, "The game starts earlier than planned, so it left the line.", self.clock()); return }
-                let v = self.m.book(&to.slug, 2.5).await.ok().map(|b| self.others(b.view(to.long), &x));
+                let v = self.m.book(&to.slug, 2.5).await.ok().map(|b| others(self.practice.is_some(), b.view(to.long), &x));
                 let mut advice = None;
                 if x.how == How::Smart && let Some(v) = v.as_ref().filter(|v| v.open) {
                     let maker = lock(&self.maker).clone();
@@ -225,14 +225,6 @@ impl Office {
             Todo::Whole => if let Err(x) = self.look(h).await { a().unseen(x, self.clock()) },
         }
         self.after();
-    }
-    /// Everyone else's side of a market where this order waits. The exchange's line has our shares in it, and practice orders are in nobody's line.
-    fn others(&self, mut v: View, o: &Order) -> View {
-        let Some(p) = &o.part else { return v };
-        if self.practice.is_none() { return v.without(p.send.price, p.send.shares - p.got.shares) }
-        // Whoever still sells at our price here has already sold to us.
-        v.sell.retain(|x| x.0 > p.send.price + EPS);
-        v
     }
     /// The account as the exchange shows it, and what everything in it is worth.
     async fn look(&self, h: &House) -> Said<()> { let w = h.whole().await?; self.saw(w).await; Ok(()) }
@@ -282,6 +274,15 @@ impl Office {
         let l = e.lines.iter().find(|l| l.slug == slug).cloned().ok_or("This market isn’t listed anymore.")?;
         Ok((e, l))
     }
+}
+
+/// Everyone else's side of a market where this order waits. The exchange's line has our shares in it, and practice orders are in nobody's line.
+pub fn others(practice: bool, mut v: View, o: &Order) -> View {
+    let Some(p) = &o.part else { return v };
+    if !practice { return v.without(p.send.price, p.send.shares - p.got.shares) }
+    // Whoever still sells at our price here has already sold to us.
+    v.sell.retain(|x| x.0 > p.send.price + EPS);
+    v
 }
 
 /// Practice and real money are never in the same file.

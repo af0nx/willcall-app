@@ -14,5 +14,6 @@ class Maker(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def log_message(self, *a): pass  # don’t print every question
 
 HTTPServer(("127.0.0.1", 9000), Maker).serve_forever()

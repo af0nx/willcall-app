@@ -348,8 +348,10 @@ class Maker(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def log_message(self, *a): pass  # don’t print every question
 
 HTTPServer(("127.0.0.1", 9000), Maker).serve_forever()"#;
+const TRY: &str = "willcall try-maker http://localhost:9000";
 pub async fn makers(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
     let url = crate::market::lock(&e.maker).url.clone();
@@ -358,12 +360,13 @@ pub async fn makers(State(e): State<App>, h: HeaderMap) -> Response {
         div.cols {
             div.stack.wide {
                 section.stack { h2 { "Your maker" }
-                    p { @if url.is_empty() { "The one that comes with Willcall. It waits where the best buyer waits, goes up when they do, and never comes back down." } @else { "Your own, at " b { (url) } "." } }
+                    p { @if url.is_empty() { "The one that comes with Willcall. It waits where the best buyer waits, goes up when they do, and never comes back down. In the last 10 minutes it goes up to one step under the sellers." } @else { "Your own, at " b { (url) } "." } }
                     form.stack data-do="/api/maker" { label { "Address of your own maker" input data-j="url" value=(url) placeholder="http://localhost:9000" autocomplete="off" autocapitalize="off" spellcheck="false"; } div { button.btn.go type="submit" { "Use this maker" } } p.sm.mut { "We ask it about a made-up game first. If it doesn’t answer, nothing changes." } }
                     @if !url.is_empty() { div { button.btn.small type="button" data-do="/api/maker" data-body="{\"url\":\"\"}" { "Go back to the one that comes with Willcall" } } }
                 }
                 section.stack { h2 { "Make one" } p { "A maker is any program that answers a question over HTTP. This one works: save it as " b { "maker.py" } ", run it with " b { "python3 maker.py" } ", and use " b { "http://localhost:9000" } "." }
                     div.copy { code { (SAMPLE) } button.btn.small type="button" data-copy=(SAMPLE) { "Copy" } }
+                    p { "Is it any good? Try it on 300 made-up games first. It takes seconds, and says if yours is better than ours or just lucky." } div.copy { code { (TRY) } button.btn.small type="button" data-copy=(TRY) { "Copy" } }
                 }
             }
             div.stack.wide {

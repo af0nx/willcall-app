@@ -24,11 +24,11 @@ impl Spot {
 }
 /// The whole account, with no network and no clock of its own, so every case can be tested.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct Till { cash: f64, n: u64, spots: Vec<Spot>, held: Vec<Held> }
+pub struct Till { cash: f64, n: u64, spots: Vec<Spot>, held: Vec<Held> }
 fn whole(x: f64) -> f64 { (x * 100.0 + 1e-6).floor() / 100.0 }
 
 impl Till {
-    fn new() -> Till { Till { cash: START, n: 0, spots: vec![], held: vec![] } }
+    pub fn new() -> Till { Till { cash: START, n: 0, spots: vec![], held: vec![] } }
     fn tied(&self) -> f64 { self.spots.iter().filter(|o| o.waits()).map(|o| o.left() * o.send.price).sum() }
     fn has(&self, slug: &str, long: bool) -> f64 { self.held.iter().filter(|h| h.slug == slug && h.long == long).map(|h| h.shares).sum() }
     /// Why this order can't go in.
@@ -41,7 +41,7 @@ impl Till {
         (!now && v.sell.first().is_some_and(|x| x.0 <= s.price + EPS)).then_some("Someone already sells at that price, so it would have bought right away instead of waiting.")
     }
     /// A new order. The same name twice is the same order.
-    fn put(&mut self, s: &Send, rate: f64, v: &View, c: Clock) -> Seen {
+    pub fn put(&mut self, s: &Send, rate: f64, v: &View, c: Clock) -> Seen {
         if let Some(o) = self.spots.iter().find(|o| o.send.key == s.key) { return o.says() }
         self.n += 1;
         let at = |f: &dyn Fn(f64) -> bool| View::sum(&v.buy, f);
@@ -104,14 +104,20 @@ impl Till {
         let n = whole(n.min(o.left()));
         self.fill(k, n, p);
     }
-    fn cancel(&mut self, id: &str) { for o in &mut self.spots { if o.id == id && o.waits() { o.state = Where::Over } } }
+    /// Look at one order again. The practice account and the lab both come through here.
+    pub fn look(&mut self, id: &str, v: &View, c: Clock) -> Option<Seen> { let k = self.spots.iter().position(|o| o.id == id)?; self.watch(k, v, c); Some(self.spots[k].says()) }
+    /// Every order again, one by one. Did one get everything it wanted?
+    pub fn look_all(&mut self, v: &View, c: Clock) -> bool { (0..self.spots.len()).for_each(|k| self.watch(k, v, c)); self.spots.iter().any(|o| o.state == Where::Filled) }
+    /// This one order by itself, to see what would have happened to it.
+    pub fn alone(&self, id: &str) -> Till { Till { spots: self.spots.iter().filter(|o| o.id == id).cloned().collect(), ..self.clone() } }
+    pub fn cancel(&mut self, id: &str) { for o in &mut self.spots { if o.id == id && o.waits() { o.state = Where::Over } } }
     /// The market ended, and a share of its long side pays this.
     fn settle(&mut self, slug: &str, v: f64) {
         self.cash += self.held.iter().filter(|h| h.slug == slug).map(|h| h.shares * if h.long { v } else { 1.0 - v }).sum::<f64>();
         self.held.retain(|h| h.slug != slug);
         for o in &mut self.spots { if o.send.slug == slug && o.waits() { o.state = Where::Over } }
     }
-    fn whole(&self) -> Whole {
+    pub fn whole(&self) -> Whole {
         let tied = self.tied();
         Whole { cash: whole(self.cash - tied).max(0.0), tied, held: self.held.iter().map(|h| Own { of: h.clone(), free: h.shares }).collect() }
     }
@@ -138,7 +144,7 @@ impl Practice {
     pub async fn look(&self, id: &str, s: &Send) -> Said<Seen> {
         let late = matches!(s.life, Life::Until(t) if time::now() >= t);
         let v = if late { View::default() } else { self.view(s, 2.5).await? };
-        self.change(|t| { let k = t.spots.iter().position(|o| o.id == id)?; t.watch(k, &v, self.clock()); Some(t.spots[k].says()) })?.ok_or(Oops::No("There’s no such order.".into()))
+        self.change(|t| t.look(id, &v, self.clock()))?.ok_or(Oops::No("There’s no such order.".into()))
     }
     pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::says) }
     pub fn cancel(&self, id: &str) -> Said<()> { self.change(|t| t.cancel(id)) }

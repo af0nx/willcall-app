@@ -4,6 +4,7 @@
 mod agents;
 mod exchange;
 mod house;
+mod lab;
 mod makers;
 mod market;
 mod office;
@@ -61,8 +62,9 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |x: &str| args.iter().any(|a| a == x);
     if has("mcp") { return agents::stdio().await }
+    if args.first().is_some_and(|a| a == "try-maker") { std::process::exit(lab::run(&args[1..]).await) }
     if has("--version") { return println!("willcall {}", env!("CARGO_PKG_VERSION")) }
-    if args.iter().any(|a| !["--quiet", "--practice", "--browser"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --browser   open it in a tab of your browser\nwillcall --quiet     start it without opening anything\nwillcall mcp         connect an agent, over stdin and stdout", if place::OPEN { "" } else { ", which is all this version has" }) }
+    if args.iter().any(|a| !["--quiet", "--practice", "--browser"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --browser   open it in a tab of your browser\nwillcall --quiet     start it without opening anything\nwillcall mcp         connect an agent, over stdin and stdout\nwillcall try-maker   try a maker on made-up games", if place::OPEN { "" } else { ", which is all this version has" }) }
     let (quiet, show) = (has("--quiet"), |url: &str| window::show(url, has("--browser")));
     // Our address is also what keeps two copies from working on one account.
     let l = match tokio::net::TcpListener::bind(("127.0.0.1", place::port())).await {

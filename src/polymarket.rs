@@ -53,7 +53,7 @@ fn micro(x: f64) -> i64 { (x * ONE as f64).round() as i64 }
 fn dec(x: i64) -> String { let s = format!("{}.{:06}", x / ONE, x % ONE); let t = s.trim_end_matches('0'); if t.len() < s.len() - 4 { s[..s.len() - 4].into() } else { t.into() } }
 /// The same order on the market's own steps, with the price the exchange wants, which is always the long side's.
 /// Rounding never costs the customer anything: not more for a share, not less for it, and never more shares.
-fn fit(s: &Send, tick: f64, step: f64) -> Option<(Send, i64, i64)> {
+pub fn fit(s: &Send, tick: f64, step: f64) -> Option<(Send, i64, i64)> {
     let (t, q, p) = (micro(tick).max(1), micro(step).max(1), micro(s.price));
     // Buying the long side and selling the short one both bid for long shares, so lower is better. The other two offer them, so higher is.
     let want = if s.long { p } else { ONE - p };

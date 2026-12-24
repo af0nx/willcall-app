@@ -46,17 +46,23 @@ pub const EXAMPLE: &str = r#"{
   }
 }"#;
 pub fn example() -> Value { serde_json::from_str(EXAMPLE).expect("ours") }
-/// The maker that comes with the app. It waits where the best buyer waits, goes up when they do, and never comes back down.
+/// The last minutes before an order's time is up, when the maker that comes with the app goes as high as a line goes. In the lab that saved more than not doing it.
+const HURRY: i64 = 10 * 60_000;
+/// The maker that comes with the app. It waits where the best buyer waits, goes up when they do, and never comes back down. In the last 10 minutes it waits one step under whoever sells.
 fn climb(q: &Value) -> Says {
     let best = q["book"]["bids"][0][0].as_f64();
-    best.into_iter().chain(q["order"]["price"].as_f64()).reduce(f64::max).map_or(Says::Nothing("nobody is buying, so there’s no price to go by".into()), Says::At)
+    let late = q["order"]["ends"].as_i64().zip(q["now"].as_i64()).is_some_and(|(end, now)| end - now < HURRY);
+    let under = q["book"]["asks"][0][0].as_f64().zip(q["market"]["tick"].as_f64()).filter(|_| late).map(|(ask, tick)| ask - tick);
+    best.into_iter().chain(q["order"]["price"].as_f64()).chain(under).reduce(f64::max).map_or(Says::Nothing("nobody is buying, so there’s no price to go by".into()), Says::At)
 }
 
+/// Is it on this computer?
+pub fn here(u: &reqwest::Url) -> bool { matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) }
 /// An address a maker can have: a program on this computer, or a server over https.
 pub fn address(url: &str) -> Result<String, String> {
     let u = reqwest::Url::parse(url.trim()).ok().filter(|u| u.as_str().len() <= 500).ok_or("That isn’t an address. It looks like http://localhost:9000.")?;
     if !u.username().is_empty() || u.password().is_some() { return Err("Leave the name and password out of the address.".into()) }
-    let here = matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let here = here(&u);
     // A rehearsal only ever talks to this computer.
     if here && ["http", "https"].contains(&u.scheme()) || u.scheme() == "https" && !cfg!(feature = "rehearsal") { Ok(u.into()) } else { Err("A maker on another computer needs an address that starts with https.".into()) }
 }
@@ -70,16 +76,18 @@ fn read(b: &[u8]) -> Says {
         Some(p) => match p.as_f64() { Some(p) if (0.01 - EPS..=0.99 + EPS).contains(&p) => Says::At(p), _ => Says::Nothing("its price isn’t a number from 0.01 to 0.99".into()) },
     }
 }
-pub async fn ask(c: &Choice, q: &Value) -> Says {
-    if c.url.is_empty() { return climb(q) }
+pub async fn ask(c: &Choice, q: &Value) -> Says { if c.url.is_empty() { climb(q) } else { hear(&c.url, q).await.0 } }
+/// What the maker at this address says, and its answer word for word.
+pub async fn hear(url: &str, q: &Value) -> (Says, String) {
+    let mut b = vec![];
     let go = async {
-        let mut r = HTTP.post(&c.url).json(q).send().await.map_err(|e| if e.is_timeout() { "it took more than 2 seconds" } else { "nothing answers at its address" }.to_string())?;
+        let mut r = HTTP.post(url).json(q).send().await.map_err(|e| if e.is_timeout() { "it took more than 2 seconds" } else { "nothing answers at its address" }.to_string())?;
         if !r.status().is_success() { return Err(format!("it answered with status {}", r.status().as_u16())) }
-        let mut b = vec![];
         while let Some(x) = r.chunk().await.map_err(|_| "it stopped in the middle of its answer".to_string())? { b.extend_from_slice(&x); if b.len() > 4096 { return Err("its answer is too long".into()) } }
         Ok(read(&b))
     };
-    go.await.unwrap_or_else(Says::Nothing)
+    let says = go.await.unwrap_or_else(Says::Nothing);
+    (says, String::from_utf8_lossy(&b).into())
 }
 
 #[cfg(test)]
@@ -103,6 +111,10 @@ mod tests {
         assert_eq!((q(json!([[0.39, 5.0]]), Value::Null), q(json!([[0.40, 5.0]]), json!(0.39)), q(json!([[0.37, 5.0]]), json!(0.39))), (Says::At(0.39), Says::At(0.40), Says::At(0.39)));
         assert!(q(json!([]), json!(0.39)) == Says::At(0.39) && matches!(q(json!([]), Value::Null), Says::Nothing(_)));
         assert!(matches!(climb(&example()), Says::At(p) if p == 0.39));
+        // In the last 10 minutes, one step under the best seller, and not lower than where it already is.
+        let late = |left: i64, ask: Value, price: Value| climb(&json!({ "now": 1_000_000, "market": { "tick": 0.01 }, "book": { "bids": [[0.39, 5.0]], "asks": ask }, "order": { "price": price, "ends": 1_000_000 + left } }));
+        assert_eq!((late(HURRY, json!([[0.43, 5.0]]), Value::Null), late(HURRY - 1, json!([[0.43, 5.0]]), Value::Null)), (Says::At(0.39), Says::At(0.43 - 0.01)));
+        assert_eq!((late(1, json!([]), json!(0.40)), late(1, json!([[0.38, 5.0]]), json!(0.40))), (Says::At(0.40), Says::At(0.40)));
     }
     /// What we show and test with has the same names as what's really asked.
     #[test]

@@ -259,7 +259,7 @@ impl Book {
         Ok(Book { bids, asks, last: num(&s["lastTradePx"]).filter(|p| *p > 0.0), size: num(&s["lastTradeQty"]).unwrap_or(0.0), traded: num(&s["sharesTraded"]).unwrap_or(0.0), open: d["state"] == "MARKET_STATE_OPEN", at: 0, same: Duration::ZERO })
     }
     /// Without what's gone by now: nobody sells under the best price there is, and nobody pays more than the best offer.
-    fn trim(&self, (bid, ask): Best) -> Book {
+    pub fn trim(&self, (bid, ask): Best) -> Book {
         let mut b = self.clone();
         b.asks.retain(|x| ask.is_some_and(|p| x.0 >= p - EPS));
         b.bids.retain(|x| bid.is_some_and(|p| x.0 <= p + EPS));
@@ -274,7 +274,7 @@ impl Book {
 }
 
 /// The highest offer to buy and the lowest price for sale, right now.
-type Best = (Option<f64>, Option<f64>);
+pub type Best = (Option<f64>, Option<f64>);
 /// Requests of one kind: when the latest ones go, and until when nobody asks because the exchange said so.
 struct Lane { most: usize, every: f64, went: VecDeque<Instant>, shut: Option<Instant> }
 impl Lane {
