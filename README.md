@@ -34,7 +34,7 @@ The first time takes a few minutes. Then a window opens, with $10,000 and the ne
 
 - **It can’t bet real money.** It has no key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
 - **It talks to Polymarket US for public prices,** to your own maker if you add one, and to nobody else. There’s no account with us, no tracking and no check for updates.
-- **Only your computer can open its page.** It’s at `localhost:8947`, and other computers can’t reach it.
+- **Only your computer can open its page.** It’s at `localhost:8947`, and other computers can’t reach it. Other people who use your computer need a secret that only you can read.
 - **It keeps everything in one folder:** `%LOCALAPPDATA%\Willcall` on Windows, `~/Library/Application Support/Willcall` on a Mac, `~/.local/share/willcall` on Linux. To take it off, quit it and delete the program and that folder.
 - **It runs until you quit.** Closing the window leaves it open, so your orders keep their place in line. **Quit Willcall** is at the bottom of every page. It doesn’t start by itself with your computer.
 - **An agent you connect is another program.** What it reads here goes to the company that runs it.
@@ -137,6 +137,7 @@ The lab says what it saved on every $100 against buying right away, against the 
     cargo test
     cargo build --features rehearsal --target-dir target/rehearsal
     node tests/rehearsal.mjs                          # the whole app against a made-up exchange
+    node tests/attack.mjs                             # people and programs with bad intentions
     CHROME=/path/to/chrome node tests/browser.mjs     # the same, in a real browser with a made-up passkey
     cargo build && node tests/lab.mjs                 # the lab, with makers that are broken on purpose
     cargo build && node tests/closed.mjs              # the normal app: no key, no order, and it only talks to the public prices
