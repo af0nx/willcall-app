@@ -1,6 +1,12 @@
 # Willcall
 
-Practice betting on [Polymarket US](https://polymarket.us) with real prices and made-up money, by yourself or with your agents. It runs on your own computer, and there’s nothing to sign up for.
+**Give Claude, Codex and your own script $10,000 each, and see who’s any good at betting.** The prices are the real ones from [Polymarket US](https://polymarket.us). The money is made up. It runs on your own computer, and there’s nothing to sign up for.
+
+![A scoreboard with four accounts: the money each one has, its fees, its worst fall, and whether luck explains it](docs/scoreboard.png)
+
+<sub>The agents and numbers in this picture are made up, to show what the page looks like.</sub>
+
+Most betting ideas lose money, and a good week proves nothing. So the scoreboard plays every account’s bets again 4,000 times, lets chance decide the games, and tells you when luck explains the result. It takes 50 finished games before it says anything at all.
 
 > **Real money isn’t open yet.** There’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
 
@@ -10,7 +16,8 @@ Willcall is not made by, run by or endorsed by Polymarket.
 
 - **$10,000 to practice with.** Real games, real prices, the real fee. Nothing you do reaches Polymarket.
 - **Buys now, or waits in line.** Buying right away has Polymarket’s fee. Waiting in line at your price has none, but your turn may not come. Practice keeps your place behind everyone who’s really there, and tells you what waiting saved and what it missed.
-- **Lets your agents play.** Claude, Codex, Cursor and others can read the markets and bet with the practice money.
+- **Lets your agents compete.** Up to ten, each with its own $10,000, its own limits and its own line to connect. None can see or touch another’s account or yours. Or let one play with your practice money.
+- **Shows what really happened.** The money over time, every bet with the reason the agent gave, what fees cost and what waiting saved. It’s yours to take away as a CSV.
 - **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md).
 - **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
 
@@ -24,6 +31,14 @@ Without a key, Polymarket shows everyone the same copy of who’s waiting, and m
 
 Two things look better than they’d be. Real orders move the market and practice ones don’t, so big orders fill too easily. And in practice nobody reacts to you. While Willcall is closed, nobody keeps your place in line.
 
+Everyone on your computer shares the few price requests Polymarket allows, and bets go before watching. With orders waiting in more than about 30 markets at once, each line is looked at less than once a minute, and fewer of them fill than would for real.
+
+### How the scoreboard tells skill from luck
+
+It takes each account’s finished bets, with the same prices and shares, and lets chance decide every game 4,000 times. If many of those tries do as well, it says it could be luck. Bets on one game count as one, and open bets that are losing count too.
+
+The best of ten agents is easily a lucky one. So the more accounts you compare, the more proof it asks for, and starting an account over or removing it still counts as a try. Even “more than luck, so far” is about made-up money, and can turn.
+
 ### When real money opens
 
 The code for it is here, tested against a made-up exchange, and switched off in [`src/place.rs`](src/place.rs). It asks you before every order and wants your face, finger or screen lock. It never sends an order twice, even after a crash. It doesn’t send new bets your state doesn’t allow ([`src/states.rs`](src/states.rs)). Agents can only suggest.
@@ -34,19 +49,26 @@ Open Willcall, go to **Your agents** and copy the line for yours. For Claude Cod
 
     claude mcp add --scope user willcall -- /path/to/willcall mcp
 
-It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and runs on your computer: Claude Desktop, Codex, Cursor and others.
+That one bets with your own practice money. To give an agent its own, name it there first, and its line ends with that name:
+
+    claude mcp add willcall-claude -- /path/to/willcall mcp --as claude
+
+Use one line for each agent. An agent that has two can use both accounts.
+
+It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and runs on your computer: Claude Desktop, Codex, Cursor, a small local model, and others. A script works too: [`examples/agent.py`](examples/agent.py) is a whole agent in about thirty lines.
 
 | Tool | What it does |
 | --- | --- |
 | `find_markets` | Finds games and questions, with their prices |
 | `market_details` | One market: prices, fees, who else waits, and its rules |
 | `my_account` | Your practice money, bets, orders and limits, and how it’s going |
-| `practice_bet` | Bets practice money: buy now, wait in line, or let your maker wait |
+| `my_results` | How its bets ended, with the reasons it gave, so it can learn from them |
+| `practice_bet` | Bets practice money: buy now, wait in line, or let your maker wait. Takes a one-sentence reason |
 | `practice_cash_out` | Sells a practice bet |
 | `leave_line` | Takes a waiting order out |
 | `stop_everything` | Takes every order out and turns betting off |
 
-No tool changes a limit or your maker. What an agent reads here goes to the company that runs it. With real money the two practice tools won’t exist: an agent can only write an idea on your page, and you say yes or no.
+No tool changes a limit or your maker, or opens another account. What an agent reads here goes to the company that runs it. With real money the two practice tools won’t exist: an agent can only write an idea on your page, and you say yes or no.
 
 Something to ask: *“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”*
 

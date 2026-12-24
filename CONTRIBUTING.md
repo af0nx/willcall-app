@@ -17,6 +17,9 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/house.rs` | Real account or practice account, decided when the app opens |
 | `src/polymarket.rs` | Polymarket US with a key |
 | `src/practice.rs` | The practice account |
+| `src/players.rs` | Agents with a practice account of their own. Each one is an office with its own folder and secret |
+| `src/results.rs` | What became of every bet, and how much of it luck explains. No network and no clock |
+| `src/scores.rs` | The scoreboard, the results pages and the CSV |
 | `src/makers.rs` | Who moves an order in line. See [docs/MAKERS.md](docs/MAKERS.md) |
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
@@ -33,7 +36,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 
 - A bug comes with a test that fails without the fix.
 - Anything that can send, cancel or price an order needs a story in `tests/rehearsal.mjs`.
-- These don’t change without a long talk first: agents can’t bet real money, every real order needs a passkey, an order is written down before it’s sent, and nothing is sent twice.
+- These don’t change without a long talk first: agents can’t bet real money, an agent never gets to another account, every real order needs a passkey, an order is written down before it’s sent, and nothing is sent twice.
 - Words on the pages are short and plain. If you wouldn’t say it to a friend, write it again.
 - Think twice before adding a dependency. People trust this with a key.
 
