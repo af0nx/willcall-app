@@ -1,6 +1,6 @@
 // The app draws every page. This file sends buttons and forms, asks for the passkey, and keeps the page fresh.
 const $ = (s, a = document) => a.querySelector(s), $$ = (s, a = document) => [...a.querySelectorAll(s)];
-function say(text, bad) { const p = document.createElement('p'); p.textContent = text; if (bad) { p.className = 'bad'; p.setAttribute('role', 'alert'); } p.onclick = () => p.remove(); $('#say').append(p); setTimeout(() => p.remove(), Math.max(5000, text.length * 75)); }
+function say(text, bad, stay) { const p = document.createElement('p'); p.textContent = text; if (bad) { p.className = 'bad'; p.setAttribute('role', 'alert'); } p.onclick = () => p.remove(); $('#say').append(p); if (!stay) setTimeout(() => p.remove(), Math.max(5000, text.length * 75)); return p; }
 
 /* ---------- passkeys ---------- */
 const raw = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
@@ -33,12 +33,14 @@ function body(el) {
   return o;
 }
 function sure(t, b) { const d = $('#ask'); $('p', d).textContent = t; $('.go', d).textContent = b.textContent.trim(); d.returnValue = ''; d.showModal(); return new Promise((r) => d.addEventListener('close', () => r(d.returnValue === 'yes'), { once: true })); }
+/** The program is gone, so nothing on this page works anymore. */
+function over() { const h = document.createElement('h1'), p = document.createElement('p'), d = document.createElement('div'); h.textContent = 'Willcall is closed'; h.tabIndex = -1; p.textContent = 'You can close this window. Open Willcall again whenever you like: your account is saved on this computer.'; d.className = 'stack'; d.append(h, p); $('#main').replaceChildren(d); for (const x of $$('.bar nav, footer')) x.remove(); $('#say').replaceChildren(); h.focus(); }
 /** Once, however many times it's pressed. */
 async function act(el, go) {
   if (el.busy) return; const b = el.matches('form') ? $('[type=submit]', el) : el;
   if (el.dataset.ask && !(await sure(el.dataset.ask, b))) return;
   el.busy = true; b.setAttribute('aria-busy', 'true');
-  try { const j = await go(); if (j.say) say(j.say); if (j.go) { location.href = j.go; return; } if (el.matches('form')) { el.used = false; if ('clear' in el.dataset) el.reset(); } if (el.dataset.do !== '/api/quit') await fresh(true); else closed = true; } catch (e) { say(e.message, true); if (el.dataset.do?.startsWith('/api/yes/')) fresh(true); } finally { el.busy = false; b.removeAttribute('aria-busy'); }
+  try { const j = await go(); if (j.say) say(j.say); if (j.go) { location.href = j.go; return; } if (el.matches('form')) { el.used = false; if ('clear' in el.dataset) el.reset(); } if (el.dataset.do !== '/api/quit') await fresh(true); else { closed = true; over(); } } catch (e) { say(e.message, true); if (el.dataset.do?.startsWith('/api/yes/')) fresh(true); } finally { el.busy = false; b.removeAttribute('aria-busy'); }
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -55,14 +57,17 @@ document.addEventListener('pointermove', (e) => {
 });
 
 /* ---------- keeping the page fresh ---------- */
-let last = Date.now(), closed = false, lost = false;
+let last = Date.now(), closed = false, lost = null;
+/** The same button or link on the new page, so the keyboard stays where it was. */
+function spot(el, main) { if (!el || !main.contains(el)) return null; const l = $$('a, button, summary', main).filter((x) => same(x, el)); return [el, l.indexOf(el)]; }
+const same = (a, b) => a.tagName === b.tagName && a.dataset.do === b.dataset.do && a.dataset.body === b.dataset.body && a.getAttribute('href') === b.getAttribute('href');
 async function fresh(now) {
   const main = $('#main'), filling = $$('form', main).some((f) => f.used || f.contains(document.activeElement));
   if (!now && (filling || $('dialog[open]') || $('[aria-busy]', main) || $('details[open]', main))) return;
   try {
     const r = await fetch(location.href, { signal: AbortSignal.timeout(10000) }), m = $('main', new DOMParser().parseFromString(await r.text(), 'text/html')); last = Date.now();
-    if (lost) { lost = false; main.classList.remove('stale'); }
-    if (m && m.innerHTML !== main.innerHTML) { const f = document.activeElement?.dataset?.do; main.replaceWith(m); if (f) $(`[data-do="${CSS.escape(f)}"]`, m)?.focus(); }
-  } catch { last = Date.now(); if (!lost) { lost = true; main.classList.add('stale'); say('Willcall isn’t answering. If you closed it, open it again from its icon.', true); } }
+    if (lost) { lost.remove(); lost = null; main.classList.remove('stale'); }
+    if (m && m.innerHTML !== main.innerHTML) { const f = spot(document.activeElement, main); main.replaceWith(m); if (f) $$('a, button, summary', m).filter((x) => same(x, f[0]))[f[1]]?.focus(); }
+  } catch { last = Date.now(); if (!lost) { main.classList.add('stale'); lost = say('Willcall isn’t answering, so this page is old. If you closed it, open it again.', true, true); } }
 }
 setInterval(() => { const s = +$('#main').dataset.live; if (s && !closed && !document.hidden && Date.now() - last > s * 1000) { last = Date.now(); fresh(); } }, 500);

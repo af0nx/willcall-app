@@ -10,7 +10,7 @@ const FIELDS = ['marketSlug', 'type', 'price', 'quantity', 'tif', 'intent', 'man
 
 export async function exchange({ port, pace = 1 } = {}) {
   const M = {}, E = {}, A = {}, O = {}, faults = [], seen = [], plans = []; let n = 0, peak = 0;
-  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, /* like the real one, when set: seconds it hands out the same copy of a book, and requests for single markets it takes in 10 seconds */ copies: 0, few: 0, refused: 0, get peak() { return peak; } };
+  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, /* like the real one, when set: seconds it hands out the same copy of a book, and requests for single markets it takes in 10 seconds */ copies: 0, few: 0, /* the public prices: how many ms late, not at all, and how far its clock is from ours */ slow: 0, dark: false, clock: 0, refused: 0, get peak() { return peak; } };
   const fault = (t) => { faults.push(t); return t; }, id = () => 'ORD' + String(++n).padStart(9, '0');
 
   /* ---------- markets ---------- */
@@ -113,6 +113,8 @@ export async function exchange({ port, pace = 1 } = {}) {
     for (const o of Object.values(O)) if (o.till && t >= o.till) leave(o, 'EXPIRED');
 
     /* what everyone can see */
+    r.setHeader('date', new Date(t + X.clock).toUTCString());
+    if (/leagues|markets?\/|events/.test(path) && !q.headers['x-pm-access-key']) { if (X.slow) await new Promise((x) => setTimeout(x, X.slow)); if (X.dark) return j({ message: 'maintenance' }, 503); }
     if (q.method === 'GET' && (m = /^\/v2\/leagues\/(\w+)\/events/.exec(path))) return j({ events: (E[m[1]] || []).map((e) => ({ ...e, markets: e.markets.map((x) => ({ ...x, bestBidQuote: px(M[x.slug].bids[0]?.p ?? 0), bestAskQuote: px(M[x.slug].asks[0]?.p ?? 1e4) })) })) });
     if (path === '/v1/events') return j({ events: [] });
     if (path === '/v1/price-history') return j({ history: [] });

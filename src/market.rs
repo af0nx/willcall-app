@@ -3,7 +3,7 @@
 use crate::{exchange::LISTED, place, time as tempo};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::{HashMap, VecDeque}, future::Future, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::Duration};
+use std::{collections::{HashMap, VecDeque}, future::Future, sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicI64, Ordering::Relaxed}}, time::Duration};
 use tokio::time::Instant;
 
 /// Anything under this is rounding, not shares or money.
@@ -311,20 +311,25 @@ fn age(h: &reqwest::header::HeaderMap) -> (f64, f64) {
     let most = h.get("cache-control").and_then(|v| v.to_str().ok()?.split(',').find_map(|p| n(p.trim().strip_prefix("max-age=")?))).unwrap_or(0.0);
     (old, (most - old).max(0.0))
 }
+/// A copy can have the time it was made or the time it was sent, so anything between the two is right.
+fn ahead(now: i64, date: i64, old: f64) -> i64 { let late = now - date; if late > 0 { (late - (old * 1000.0) as i64).max(0) } else { late } }
 /// Copies share the same speed limits and the same answers.
 #[derive(Clone)]
 pub struct Market {
     http: reqwest::Client, base: String, pub pace: f64, /* lists, and single markets */ lanes: Arc<[Mutex<Lane>; 2]>,
     events: Cache<Vec<Event>>, extras: Cache<Vec<Line>>, books: Cache<Book>, ends: Cache<Value>,
     /* which list each market came in, and those lists again when someone needs the price of this second */ from: Arc<Mutex<HashMap<String, String>>>, fresh: Cache<HashMap<String, Best>>,
+    /* how far ahead of the exchange's this computer's clock is, in milliseconds */ off: Arc<AtomicI64>,
 }
 impl Market {
     pub fn new() -> Self {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent(place::AGENT).build().expect("could not start");
         Market { http, base: place::public(), pace: place::pace(), // Their documentation says 25 a second. For single markets they stop answering after about 8 in 10 seconds, and with a little more than 10 the end of one round never counts with the next.
-            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default() }
+            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default(), off: Arc::default() }
     }
     pub fn secs(&self, s: f64) -> Duration { Duration::from_secs_f64(s * self.pace) }
+    /// How far ahead this computer's clock is. Games start by the clock, so a wrong one has to be said.
+    pub fn off(&self) -> i64 { self.off.load(Relaxed) }
     async fn ask(&self, path: String) -> Res<Value> { Ok(self.dated(path).await?.0) }
     /// An answer, how old it already was, and how long it stays the same, both in seconds.
     async fn dated(&self, path: String) -> Res<(Value, f64, f64)> {
@@ -340,6 +345,7 @@ impl Market {
             }
             if !r.status().is_success() { return Err(format!("status {}", r.status().as_u16())) }
             let (old, same) = age(r.headers());
+            if let Some(t) = r.headers().get("date").and_then(|v| tempo::rfc(v.to_str().ok()?)) { self.off.store(ahead(tempo::now(), t, old), Relaxed) }
             return Ok((r.json().await.map_err(|e| e.without_url().to_string())?, old, same))
         }
         Err("busy".into())
@@ -376,7 +382,7 @@ impl Market {
             Ok(out)
         }).await
     }
-    pub async fn event(&self, c: &str, id: &str) -> Res<Event> { self.events(cat(c).ok_or("We don’t have that category.")?).await?.iter().find(|e| e.id == id).cloned().ok_or("This market isn’t listed anymore.".into()) }
+    pub async fn event(&self, c: &str, id: &str) -> Res<Event> { self.events(cat(c).ok_or("We don’t have that category.")?).await.map_err(|_| "We can’t reach Polymarket’s prices right now. Try again in a moment.")?.iter().find(|e| e.id == id).cloned().ok_or("This market isn’t listed anymore.".into()) }
     /// Same, with spreads and totals. Without them there's still the winner.
     pub async fn full(&self, c: &str, id: &str) -> Res<Event> {
         let mut e = self.event(c, id).await?;
@@ -461,6 +467,8 @@ mod tests {
         assert_eq!(h(&[("age", "45"), ("cache-control", "max-age=30")]), (45.0, 0.0));
         assert_eq!((h(&[]), h(&[("age", "x"), ("cache-control", "no-store")]), h(&[("age", "1e99")])), ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0)));
     }
+    #[test]
+    fn an_old_copy_is_not_a_wrong_clock() { assert_eq!([(1_000_000, 1_000_000, 0.0), (1_300_000, 1_000_000, 300.0), (1_300_000, 1_300_000, 300.0), (1_900_000, 1_000_000, 0.0), (0, 900_000, 20.0)].map(|(n, d, o)| ahead(n, d, o)), [0, 0, 0, 900_000, -900_000]) }
     #[test]
     fn never_more_than_so_many_requests_in_so_long() {
         let (l, t, s) = (Lane::new(3, 10.0), Instant::now(), |n: f64| Duration::from_secs_f64(n));

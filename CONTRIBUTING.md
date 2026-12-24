@@ -25,6 +25,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
 | `src/pages.rs`, `src/ui/` | The pages. No framework and no build step |
+| `src/welcome.rs` | What someone sees first: the next games, how last night ended, and what’s wrong when something is |
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
 
