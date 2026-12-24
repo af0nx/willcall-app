@@ -2,6 +2,7 @@
 //     node examples/table.mjs                    300 games each. Then paste it into the README
 //     node examples/table.mjs --check            the same, and fails when the README says something else
 //     node examples/table.mjs --games 60         a quick look: does every one still work?
+// agent.py isn't a maker: it bets by itself, with an account of its own.
 // Two files with the same name are the same idea, so they have to get the same result.
 import { execFile, spawn } from 'node:child_process'; import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path';
 const here = import.meta.dirname, arg = (k) => process.argv[process.argv.indexOf(k) + 1], games = process.argv.includes('--games') ? arg('--games') : '300';
@@ -22,7 +23,7 @@ async function one(file) {
     return { file, row };
   } finally { p.kill(); }
 }
-const files = fs.readdirSync(here).filter((f) => runs[path.extname(f)]).sort(), all = [];
+const files = fs.readdirSync(here).filter((f) => runs[path.extname(f)] && f !== 'agent.py').sort(), all = [];
 // A few at a time, so nobody's maker looks slow because of the others.
 await Promise.all(Array.from({ length: 3 }, async () => { for (let f; (f = files.shift());) all.push(await one(f)); }));
 const ideas = Map.groupBy(all.sort((a, b) => a.file.localeCompare(b.file)), (x) => path.parse(x.file).name), rows = [];

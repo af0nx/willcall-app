@@ -36,4 +36,8 @@ How we read it:
 - **`learner` isn’t better for learning.** It spends its first 50 orders trying things, and in the longer runs it was the same as ours once and worse once.
 - **`follow` gives up its place too often**, and `still` gets left behind when the price goes up.
 
-How to make your own and send it here: [docs/MAKERS.md](../docs/MAKERS.md).
+## An agent to start from
+
+[`agent.py`](agent.py) isn’t a maker. It’s a whole agent in about thirty lines, with a practice account of its own: it looks at today’s games and bets by itself. [How to give it an account](../README.md#connect-an-agent).
+
+How to make your own maker and send it here: [docs/MAKERS.md](../docs/MAKERS.md).

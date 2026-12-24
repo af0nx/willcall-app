@@ -222,6 +222,8 @@ impl Real {
     pub fn active(&self) -> impl Iterator<Item = &Order> { self.orders.iter().filter(|o| o.end.is_none()) }
     pub fn bet(&self, slug: &str, long: bool) -> Option<&Bet> { self.bets.iter().find(|b| b.to.slug == slug && b.to.long == long) }
     /// Shares of one side the exchange shows.
+    /// Do the last look and our own bets say the same? After a crash, shares can be paid for and there before we hear of it.
+    fn same(&self) -> bool { self.bets.iter().all(|b| (self.there(&b.to.slug, b.to.long) - b.shares).abs() < EPS) && self.seen.iter().flat_map(|w| &w.held).all(|h| self.bets.iter().any(|b| b.to.slug == h.of.slug && b.to.long == h.of.long)) }
     fn there(&self, slug: &str, long: bool) -> f64 { self.seen.iter().flat_map(|w| &w.held).filter(|h| h.of.slug == slug && h.of.long == long).map(|h| h.of.shares).sum() }
     fn other(&self, slug: &str, long: bool) -> f64 { self.theirs.iter().filter(|h| h.slug == slug && h.long == long).map(|h| h.shares).sum() }
     pub fn price(&self, slug: &str, long: bool) -> Option<f64> { self.marks.get(slug).map(|p| if long { *p } else { 1.0 - p }) }
@@ -637,7 +639,7 @@ impl Real {
         self.marks.retain(|k, _| keep.contains(k));
         (self.seen, self.at, self.due, self.fails) = (Some(w), c.now, i64::MAX, 0);
         // Between two looks the money and the bets can be from different moments, and that isn't a gain or a fall.
-        if self.practice && self.bets.iter().all(|b| (self.there(&b.to.slug, b.to.long) - b.shares).abs() < EPS) && let Some(x) = self.worth() { self.history.worth(x, c) }
+        if self.practice && self.same() && let Some(x) = self.worth() { self.history.worth(x, c) }
         self.judge(c);
     }
     pub fn unseen(&mut self, why: Oops, c: Clock) { self.due = c.after(wait(self.fails + 1)); self.fails += 1; if why == Oops::Key { self.broke(c) } }
@@ -1234,6 +1236,10 @@ mod tests {
         let p = &a.history.past[0];
         assert!(a.bets.is_empty() && a.history.n == 1 && p.paid == Some(1.0) && (p.tale.made() - (67.19 - t.spent)).abs() < 1e-9 && p.tale.said[0].why == "They are rested.", "{p:?}");
         assert!((a.history.money.last().unwrap().1 - 10_038.78).abs() < 1e-9 && a.history.fees == 0.96);
+        // Bought right before a crash: the money is gone and we don't know of the shares yet. That's no fall.
+        let (mut c, fall) = (again(&a), a.history.fall);
+        c.saw(Whole { cash: 10_017.78, held: vec![Own { of: Held { slug: "z".into(), title: String::new(), pick: String::new(), long: true, shares: 50.0, cost: 21.0 }, free: 50.0 }], ..Whole::default() }, &[], at(7.0));
+        assert_eq!(c.history.fall, fall);
         // Read back from disk, it's all there. A file from before has none of it, and still opens.
         assert!(again(&a).history.past[0].tale.said == p.tale.said && (again(&a).history.past[0].tale.made() - p.tale.made()).abs() < 1e-9);
         let mut v = serde_json::to_value(&a).unwrap();
