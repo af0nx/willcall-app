@@ -1,7 +1,7 @@
 //! A real account, as a plain machine: no network and no clock of its own, so every case can be tested.
 //! The office asks `next` what to do, does it, and comes back with the answer.
 //! An order is written down before it's sent, and once sent, only the exchange's word ends it.
-use crate::{exchange::*, market::{Book, EPS, Event, Line, Res, View}, states, time as tempo};
+use crate::{exchange::*, market::{Book, EPS, Event, Line, Res, View}, results::{History, Past, Tale}, states, time as tempo};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -85,6 +85,8 @@ pub struct Order {
     #[serde(default)] pub trail: Vec<f64>,
     /// What a share would have cost right away when they asked, fee included.
     #[serde(default)] pub instead: f64,
+    /// Which agent asked for it, and what it said about why. Empty when a person did.
+    #[serde(default)] pub by: String, #[serde(default)] pub why: String,
     next: i64, tries: u32, pub end: Option<i64>, /* how it ended */ pub note: String,
 }
 pub fn fee(rate: f64, p: f64) -> f64 { rate * p * (1.0 - p) }
@@ -97,7 +99,7 @@ pub fn count(x: f64) -> String { money(x).replace('$', "") }
 
 impl Order {
     fn new(id: String, to: Target, buy: bool, how: How, shares: f64, price: f64, ends: i64, c: Clock) -> Order {
-        Order { id, to, buy, how, shares, price, at: c.now, ends, fresh: 0, got: Got::default(), basis: 0.0, part: None, n: 0, moves: 0, no: 0, goal: None, ahead: None, book: false, again: false, quit: None, out: 0, trouble: None, trail: vec![], instead: 0.0, next: c.now, tries: 0, end: None, note: String::new() }
+        Order { id, to, buy, how, shares, price, at: c.now, ends, fresh: 0, got: Got::default(), basis: 0.0, part: None, n: 0, moves: 0, no: 0, goal: None, ahead: None, book: false, again: false, quit: None, out: 0, trouble: None, trail: vec![], instead: 0.0, by: String::new(), why: String::new(), next: c.now, tries: 0, end: None, note: String::new() }
     }
     /// Sized so that no more than `usd` can leave the account, fee included.
     pub fn buy(id: String, to: Target, how: How, usd: f64, price: Option<f64>, early: u32, v: &View, c: Clock) -> Res<Order> {
@@ -148,7 +150,7 @@ impl Order {
 
 /* ---------- the account ---------- */
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Bet { #[serde(flatten)] pub to: Target, pub shares: f64, /* fees included */ pub cost: f64, pub at: i64, /* since when they show fewer shares than this */ low: Option<i64> }
+pub struct Bet { #[serde(flatten)] pub to: Target, pub shares: f64, /* fees included */ pub cost: f64, pub at: i64, /* since when they show fewer shares than this */ low: Option<i64>, /* practice only */ #[serde(default)] pub tale: Tale }
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
 pub struct Day { /* New York's */ pub n: i64, /* below zero when losing */ pub won: f64, /* the limit was reached */ pub hit: bool }
 /// What waiting in line did, over every order that has ended.
@@ -157,7 +159,7 @@ pub struct Waited { /* shares they wanted */ pub asked: f64, pub got: f64, /* pa
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Real {
     /// Made-up money: the account is on this computer, and nothing reaches the exchange.
-    #[serde(default)] pub practice: bool, #[serde(default)] pub waited: Waited,
+    #[serde(default)] pub practice: bool, #[serde(default)] pub waited: Waited, /* practice only */ #[serde(default)] pub history: History,
     /// Where the customer says they are, like NY. Nothing is bought without one.
     #[serde(default)] pub state: String,
     /// Which key in the vault is theirs. Never the key itself. Empty: not connected.
@@ -195,9 +197,19 @@ const NO: &str = "The exchange refused it.";
 pub fn fair(b: &Book) -> Option<f64> { let (lo, hi) = (b.bids.first().map_or(0.0, |x| x.0), b.asks.first().map_or(1.0, |x| x.0)); b.last.or(b.mid()).map(|p| p.min(hi).max(lo)) }
 
 impl Real {
-    pub fn new(key: String) -> Real { Real { practice: false, waited: Waited::default(), key, state: String::new(), on: false, bad: false, bye: false, limits: None, seen: None, at: 0, due: 0, fails: 0, orders: vec![], bets: vec![], theirs: vec![], marks: BTreeMap::new(), odd: None, day: Day::default(), log: vec![], news: vec![] } }
+    pub fn new(key: String) -> Real { Real { practice: false, waited: Waited::default(), history: History::default(), key, state: String::new(), on: false, bad: false, bye: false, limits: None, seen: None, at: 0, due: 0, fails: 0, orders: vec![], bets: vec![], theirs: vec![], marks: BTreeMap::new(), odd: None, day: Day::default(), log: vec![], news: vec![] } }
     /// An account to practice with: on from the start, and with limits, because those are worth practicing too.
-    pub fn practice(cash: f64, c: Clock) -> Real { Real { practice: true, on: true, limits: Some(Limits { risk: 5000.0, order: 500.0, day: 2500.0 }), seen: Some(Whole { cash, ..Whole::default() }), at: c.now, ..Real::new("practice".into()) } }
+    pub fn practice(cash: f64, c: Clock) -> Real { Real { practice: true, on: true, limits: Some(Limits { risk: 5000.0, order: 500.0, day: 2500.0 }), seen: Some(Whole { cash, ..Whole::default() }), at: c.now, history: History::new(c.now, cash), ..Real::new("practice".into()) } }
+    /// A practice account from before there was a history gets one that starts now, with what its file still knows.
+    pub fn mend(&mut self, start: f64, c: Clock) {
+        if !self.history.old() { return }
+        let first = self.orders.iter().map(|o| o.at).min().unwrap_or(c.now).min(c.now);
+        self.history = History { before: (!self.orders.is_empty()).then_some(c.now), fees: self.orders.iter().map(|o| o.got.fee).sum(), ..History::new(first, start) };
+        for b in &mut self.bets { b.tale = Tale { shares: b.shares, spent: b.cost, fee: self.orders.iter().filter(|o| o.buy && o.end.is_none_or(|t| t >= b.at) && o.to.slug == b.to.slug && o.to.long == b.to.long).map(|o| o.got.fee).sum(), ..Tale::default() } }
+        if let Some(w) = self.worth() { self.history.worth(w, c) }
+    }
+    /// A bet that's over goes to the history.
+    fn close(&mut self, b: Bet, paid: Option<f64>, c: Clock) { if self.practice { self.history.end(Past { cat: b.to.cat, event: b.to.event, slug: b.to.slug, title: b.to.title, pick: b.to.pick, at: b.at, end: c.now, paid, tale: b.tale }) } }
     /// Why a new bet in this category can't be made from where they are. Practice money can go anywhere.
     pub fn refuse(&self, cat: &str) -> Option<String> { if self.practice { None } else { states::refuse(&self.state, cat) } }
     /// Everything there, with bets at what they're worth now.
@@ -432,18 +444,27 @@ impl Real {
         let mark = *self.marks.entry(to.slug.clone()).or_insert(if to.long { paid } else { 1.0 - paid });
         let worth = d.shares * if to.long { mark } else { 1.0 - mark };
         let k = self.bets.iter().position(|b| b.to.slug == to.slug && b.to.long == to.long);
+        // The first shares of an order bring the reason for it.
+        let (by, why) = if self.orders[i].got.shares - d.shares < EPS { (self.orders[i].by.clone(), self.orders[i].why.clone()) } else { Default::default() };
+        let line = if self.orders[i].waits() { (d.shares, d.shares * self.orders[i].instead - d.usd - d.fee) } else { (0.0, 0.0) };
+        self.history.fees += d.fee;
         if self.orders[i].buy {
-            let k = k.unwrap_or_else(|| { self.bets.insert(0, Bet { to: to.clone(), shares: 0.0, cost: 0.0, at: c.now, low: None }); 0 });
+            let k = k.unwrap_or_else(|| { self.bets.insert(0, Bet { to: to.clone(), shares: 0.0, cost: 0.0, at: c.now, low: None, tale: Tale::default() }); 0 });
             let b = &mut self.bets[k];
             (b.shares, b.cost) = (b.shares + d.shares, b.cost + d.usd + d.fee);
+            let t = &mut b.tale;
+            (t.shares, t.spent, t.fee, t.line, t.saved) = (t.shares + d.shares, t.spent + d.usd + d.fee, t.fee + d.fee, t.line + line.0, t.saved + line.1);
+            t.say(&by, &why, false);
             self.day.won += worth - d.usd - d.fee;
         } else {
             if let Some(b) = k.map(|k| &mut self.bets[k]) {
                 let part = b.cost * (d.shares / b.shares).clamp(0.0, 1.0);
                 (b.shares, b.cost) = (b.shares - d.shares, b.cost - part);
                 self.orders[i].basis += part;
+                (b.tale.back, b.tale.fee) = (b.tale.back + d.usd - d.fee, b.tale.fee + d.fee);
+                b.tale.say(&by, &why, true);
             }
-            self.bets.retain(|b| b.shares > EPS);
+            if let Some(k) = k.filter(|k| self.bets[*k].shares <= EPS) { let b = self.bets.remove(k); self.close(b, None, c) }
             self.day.won += d.usd - d.fee - worth;
         }
         self.due = c.now;
@@ -615,14 +636,18 @@ impl Real {
         let keep: BTreeSet<String> = self.slugs(&w).into_iter().chain(busy).collect();
         self.marks.retain(|k, _| keep.contains(k));
         (self.seen, self.at, self.due, self.fails) = (Some(w), c.now, i64::MAX, 0);
+        // Between two looks the money and the bets can be from different moments, and that isn't a gain or a fall.
+        if self.practice && self.bets.iter().all(|b| (self.there(&b.to.slug, b.to.long) - b.shares).abs() < EPS) && let Some(x) = self.worth() { self.history.worth(x, c) }
         self.judge(c);
     }
     pub fn unseen(&mut self, why: Oops, c: Clock) { self.due = c.after(wait(self.fails + 1)); self.fails += 1; if why == Oops::Key { self.broke(c) } }
     fn settle(&mut self, slug: &str, v: f64, c: Clock) {
         while let Some(k) = self.bets.iter().position(|b| b.to.slug == slug) {
-            let b = self.bets.remove(k);
+            let mut b = self.bets.remove(k);
             let (each, name) = (if b.to.long { v } else { 1.0 - v }, b.to.full());
             let (n, pay) = (count(b.shares), b.shares * each);
+            b.tale.back += pay;
+            self.close(b.clone(), Some(each), c);
             self.say(c, if each > 0.995 { format!("{name} won. Your {n} shares paid {}. They cost {}.", money(pay), money(b.cost)) } else if each < 0.005 { format!("{name} lost. Your {n} shares had cost {}.", money(b.cost)) } else { format!("{name} ended at {} a share. Your {n} shares paid {}. They cost {}.", cents(each), money(pay), money(b.cost)) });
         }
     }
@@ -642,7 +667,7 @@ impl Real {
             self.day.won += n * mark - back;
             let o = &mut self.orders[i];
             (o.got, o.basis) = (Got { shares: g.shares - n, usd: g.usd * (1.0 - k), fee: g.fee * (1.0 - k) }, basis * (1.0 - k));
-            match self.bets.iter_mut().find(|b| b.to.slug == slug && b.to.long == to.long) { Some(b) => (b.shares, b.cost) = (b.shares + n, b.cost + basis * k), None => self.bets.insert(0, Bet { to: to.clone(), shares: n, cost: basis * k, at: o.at, low: None }) }
+            match self.bets.iter_mut().find(|b| b.to.slug == slug && b.to.long == to.long) { Some(b) => (b.shares, b.cost) = (b.shares + n, b.cost + basis * k), None => self.bets.insert(0, Bet { to: to.clone(), shares: n, cost: basis * k, at: o.at, low: None, tale: Tale::default() }) }
             for h in &mut self.theirs { if h.slug == slug && h.long == to.long { (h.cost, h.shares) = (h.cost * (1.0 - n / h.shares), h.shares - n) } }
             self.theirs.retain(|h| h.shares > EPS);
             self.tell(c, format!("Polymarket canceled your sale of {}.", to.full()), format!("Polymarket canceled a sale. You have {} shares of {} again, and the {} went back.", count(n), to.full(), money(back)));
@@ -1187,5 +1212,35 @@ mod tests {
         }
         // Make sure the bad things really happened.
         assert!(bought > 200 && lost > 200 && crashes > 200 && found > 1000, "{bought} {lost} {crashes} {found}");
+    }
+    /// Buying, waiting, selling and winning, told as one bet with what the agent said.
+    #[test]
+    fn a_finished_bet_keeps_its_story() {
+        let mut a = Real::practice(10_000.0, at(0.0));
+        a.saw(Whole { cash: 10_000.0, ..Whole::default() }, &[], at(0.0));
+        let mut o = buy(How::Now, 25.0, None, at(1.0));
+        (o.by, o.why) = ("Claude".into(), "They are rested.".into());
+        let (id, s) = sent(&mut a, o, at(1.0));
+        a.answered(&id, Ok(seen("x", Where::Filled, s.shares, 0.41, 0.96)), at(2.0));
+        // 10 more by waiting at 40¢. Right away they cost 41¢ and 1.68¢ of fee.
+        let (id, _) = sent(&mut a, Order { shares: 10.0, ..buy(How::Line, 4.0, None, at(3.0)) }, at(3.0));
+        a.answered(&id, Ok(seen("y", Where::Filled, 10.0, 0.40, 0.0)), at(4.0));
+        let t = a.bets[0].tale.clone();
+        assert!((t.shares, t.line, t.fee) == (67.19, 10.0, 0.96) && (t.spent - 57.19 * 0.41 - 0.96 - 4.0).abs() < 1e-9 && (t.saved - 0.2681).abs() < 1e-3 && t.said.len() == 1, "{t:?}");
+        // It wins. A look with the money and without the shares doesn't make a high point.
+        a.saw(Whole { cash: 10_039.27, ..Whole::default() }, &[], at(5.0));
+        assert_eq!(a.history.money.len(), 1 + 1);
+        a.saw(Whole { cash: 10_038.78, ..Whole::default() }, &[("m".into(), 1.0, true)], at(6.0));
+        let p = &a.history.past[0];
+        assert!(a.bets.is_empty() && a.history.n == 1 && p.paid == Some(1.0) && (p.tale.made() - (67.19 - t.spent)).abs() < 1e-9 && p.tale.said[0].why == "They are rested.", "{p:?}");
+        assert!((a.history.money.last().unwrap().1 - 10_038.78).abs() < 1e-9 && a.history.fees == 0.96);
+        // Read back from disk, it's all there. A file from before has none of it, and still opens.
+        assert!(again(&a).history.past[0].tale.said == p.tale.said && (again(&a).history.past[0].tale.made() - p.tale.made()).abs() < 1e-9);
+        let mut v = serde_json::to_value(&a).unwrap();
+        for k in ["history", "waited"] { v.as_object_mut().unwrap().remove(k); }
+        for o in v["orders"].as_array_mut().unwrap() { for k in ["by", "why"] { o.as_object_mut().unwrap().remove(k); } }
+        let mut b: Real = serde_json::from_value(v).unwrap();
+        b.mend(10_000.0, at(9.0));
+        assert!(b.history.before == Some(at(9.0).now) && b.history.fees == 0.96 && b.history.past.is_empty() && b.history.money[0].1 == 10_000.0 && !b.history.old());
     }
 }

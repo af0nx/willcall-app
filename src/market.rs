@@ -275,18 +275,33 @@ impl Book {
 
 /// The highest offer to buy and the lowest price for sale, right now.
 type Best = (Option<f64>, Option<f64>);
-/// Requests of one kind: when the latest ones go, and until when nobody asks because the exchange said so.
-struct Lane { most: usize, every: f64, went: VecDeque<Instant>, shut: Option<Instant> }
+/// Requests of one kind: when the latest ones went, and until when nobody asks because the exchange said so.
+/// Everyone on this computer waits in the same one. Whoever is about to bet goes before those who only watch.
+struct Lane { most: usize, every: f64, went: VecDeque<Instant>, shut: Option<Instant>, /* who waits, oldest first */ line: VecDeque<(u64, String)>, n: u64, /* what someone needs right now, and how many of them */ eager: HashMap<String, u32> }
 impl Lane {
-    fn new(most: usize, every: f64) -> Mutex<Lane> { Mutex::new(Lane { most, every, went: VecDeque::new(), shut: None }) }
-    /// When the next request may go.
-    fn turn(&mut self, now: Instant, pace: f64) -> Instant {
-        let at = self.shut.unwrap_or(now).max(if self.went.len() < self.most { now } else { self.went[self.went.len() - self.most] + Duration::from_secs_f64(self.every * pace) }).max(now);
-        self.went.push_back(at);
+    fn new(most: usize, every: f64) -> Mutex<Lane> { Mutex::new(Lane { most, every, went: VecDeque::new(), shut: None, line: VecDeque::new(), n: 0, eager: HashMap::new() }) }
+    /// When there's room for one more.
+    fn free(&self, now: Instant, pace: f64) -> Instant { self.shut.unwrap_or(now).max(if self.went.len() < self.most { now } else { self.went[self.went.len() - self.most] + Duration::from_secs_f64(self.every * pace) }).max(now) }
+    fn join(&mut self, path: &str) -> u64 { self.n += 1; self.line.push_back((self.n, path.into())); self.n }
+    /// May this one go now? If not, when to ask again.
+    fn turn(&mut self, id: u64, now: Instant, pace: f64) -> Option<Instant> {
+        let at = self.free(now, pace);
+        if at > now { return Some(at) }
+        let first = self.line.iter().find(|x| self.eager.contains_key(&x.1)).or(self.line.front()).map(|x| x.0);
+        if first != Some(id) { return Some(now + Duration::from_millis(5)) }
+        self.line.retain(|x| x.0 != id);
+        self.went.push_back(now);
         if self.went.len() > self.most { self.went.pop_front(); }
-        at
+        None
     }
 }
+/// A place among those who wait. Whoever gives up leaves it.
+struct Place<'a>(&'a Mutex<Lane>, u64);
+impl Drop for Place<'_> { fn drop(&mut self) { lock(self.0).line.retain(|x| x.0 != self.1) } }
+/// While this exists, that request goes before the others, whoever asked for it first.
+struct Eager<'a>(&'a Mutex<Lane>, String);
+impl<'a> Eager<'a> { fn new(l: &'a Mutex<Lane>, path: String) -> Self { *lock(l).eager.entry(path.clone()).or_default() += 1; Eager(l, path) } }
+impl Drop for Eager<'_> { fn drop(&mut self) { let mut l = lock(self.0); if let Some(n) = l.eager.get_mut(&self.1) { *n -= 1; if *n == 0 { l.eager.remove(&self.1); } } } }
 /// What the exchange says about its answer: how old it is, and how long it stays the same.
 fn age(h: &reqwest::header::HeaderMap) -> (f64, f64) {
     let n = |s: &str| s.trim().parse::<f64>().ok().filter(|x| (0.0..=600.0).contains(x));
@@ -313,10 +328,8 @@ impl Market {
     async fn dated(&self, path: String) -> Res<(Value, f64, f64)> {
         let lane = &self.lanes[path.starts_with("/v1/markets/") as usize];
         for last in [false, false, true] {
-            let at = lock(lane).turn(Instant::now(), self.pace);
-            tokio::time::sleep_until(at).await;
-            // Someone may have been told to wait while we slept.
-            if let Some(t) = { let l = lock(lane); l.shut } { tokio::time::sleep_until(t).await }
+            let me = { let id = lock(lane).join(&path); Place(lane, id) };
+            loop { let at = lock(lane).turn(me.1, Instant::now(), self.pace); match at { Some(t) => tokio::time::sleep_until(t).await, None => break } }
             let r = self.http.get(format!("{}{path}", self.base)).send().await.map_err(|e| e.without_url().to_string())?;
             if r.status().as_u16() == 429 && !last {
                 let s = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<f64>().ok()).unwrap_or(10.0).clamp(1.0, 60.0);
@@ -387,9 +400,22 @@ impl Market {
     }
     /// The book for someone about to buy or sell: without the prices that are gone since its copy was made.
     pub async fn now(&self, slug: &str, ttl: f64) -> Res<Arc<Book>> {
+        let _first = Eager::new(&self.lanes[1], format!("/v1/markets/{slug}/book"));
         let (b, now) = tokio::join!(self.book(slug, ttl), self.best(slug));
         Ok(match now { Some(x) => Arc::new(b?.trim(x)), None => b? })
     }
+    /// For someone who only watches: what's there within a moment. None: it's still on its way, and the next look finds it.
+    /// So a long line of requests never keeps an account from betting.
+    pub async fn soon<T: Send + 'static>(&self, f: impl Future<Output = T> + Send + 'static) -> Option<T> { tokio::time::timeout(self.secs(2.0).max(Duration::from_millis(500)), tokio::spawn(f)).await.ok()?.ok() }
+    pub async fn peek(&self, slug: &str, ttl: f64) -> Option<Res<Arc<Book>>> { let (m, slug) = (self.clone(), slug.to_string()); self.soon(async move { m.book(&slug, ttl).await }).await }
+    /// The middle price of a game that people trade right now. One list has every game of its league, so it costs no request of its own.
+    pub async fn listed(&self, slug: &str) -> Option<f64> { let (bid, ask) = self.best(slug).await?; Some((bid? + ask?) / 2.0) }
+    /// What a share of the long side is worth to someone practicing, and whether that's final.
+    pub async fn worth(&self, slug: &str) -> Option<(f64, bool)> {
+        if let Some(p) = self.listed(slug).await { return Some((p, false)) }
+        match self.peek(slug, 5.0).await? { Ok(b) if b.open => crate::orders::fair(&b).map(|p| (p, false)), _ => self.ended(slug).await.map(|p| (p, true)) }
+    }
+    pub async fn ended(&self, slug: &str) -> Option<f64> { let (m, slug) = (self.clone(), slug.to_string()); self.soon(async move { m.settled(&slug).await }).await? }
     /// Final value of the long side, or None while the market isn't settled.
     pub async fn settled(&self, slug: &str) -> Option<f64> {
         if !plain(slug) { return None }
@@ -437,11 +463,25 @@ mod tests {
     fn never_more_than_so_many_requests_in_so_long() {
         let (l, t, s) = (Lane::new(3, 10.0), Instant::now(), |n: f64| Duration::from_secs_f64(n));
         let mut l = lock(&l);
-        assert_eq!([0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0].map(|x| l.turn(t + s(x), 1.0) - t), [0.0, 0.0, 1.0, 10.0, 10.0, 11.0, 20.0].map(s));
+        let go = |l: &mut Lane, x: f64| { let id = l.join("a"); l.turn(id, t + s(x), 1.0).map(|at| { l.line.clear(); at - t }) };
+        assert_eq!([0.0, 0.0, 1.0, 1.0, 9.9, 10.0, 10.0, 10.0].map(|x| go(&mut l, x)), [None, None, None, Some(s(10.0)), Some(s(10.0)), None, None, Some(s(11.0))]);
         // Told to wait: nobody goes before that.
         l.shut = Some(t + s(60.0));
-        assert_eq!(l.turn(t + s(30.0), 1.0) - t, s(60.0));
-        assert_eq!(l.turn(t + s(99.0), 1.0) - t, s(99.0));
+        assert_eq!((go(&mut l, 30.0), go(&mut l, 60.0)), (Some(s(60.0)), None));
+    }
+    #[test]
+    fn whoever_bets_goes_before_whoever_watches() {
+        let (m, t) = (Lane::new(1, 10.0), Instant::now());
+        let at = |n: u64| t + Duration::from_secs(n);
+        // Ten agents watch a market each, and one of them wants to bet in the ninth.
+        let ids: Vec<u64> = (0..10).map(|i| lock(&m).join(&format!("m{i}"))).collect();
+        let bet = Eager::new(&m, "m8".into());
+        let again = Eager::new(&m, "m8".into());
+        assert!(lock(&m).turn(ids[0], t, 1.0).is_some() && lock(&m).turn(ids[8], t, 1.0).is_none());
+        (drop(bet), assert!(lock(&m).eager.len() == 1), drop(again));
+        // Then the oldest, and nobody waits behind someone who gave up.
+        drop(Place(&m, ids[0]));
+        assert!(lock(&m).turn(ids[2], at(10), 1.0).is_some() && lock(&m).turn(ids[1], at(10), 1.0).is_none() && lock(&m).turn(ids[2], at(11), 1.0) == Some(at(20)));
     }
     #[test]
     fn games_and_sides() {

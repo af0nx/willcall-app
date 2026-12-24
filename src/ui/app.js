@@ -47,6 +47,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('submit', (e) => { const f = e.target; if (f.dataset.do) { e.preventDefault(); act(f, () => send(f.dataset.do, body(f))); } });
 document.addEventListener('input', (e) => { if (e.target.form?.dataset.do) e.target.form.used = true; });
 
+/* ---------- the money, point by point ---------- */
+document.addEventListener('pointermove', (e) => {
+  const f = e.target.closest?.('.money'); for (const x of $$('.money.on')) if (x !== f) { x.classList.remove('on'); $('.read', x).textContent = x.now; } if (!f) return;
+  const b = $('.plot', f).getBoundingClientRect(), at = (e.clientX - b.left) / b.width, l = JSON.parse(f.dataset.money), p = l.reduce((a, c) => Math.abs(c[0] - at) < Math.abs(a[0] - at) ? c : a), t = $('.read', f);
+  f.now ??= t.textContent; t.textContent = p[1]; $('.cross', f).setAttribute('d', `M${p[0] * 1000} 0V100`); f.classList.add('on');
+});
+
 /* ---------- keeping the page fresh ---------- */
 let last = Date.now(), closed = false, lost = false;
 async function fresh(now) {
