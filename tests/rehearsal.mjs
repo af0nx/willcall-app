@@ -1,5 +1,5 @@
 // The whole app against a made-up Polymarket US on this computer: real pages, a passkey made of code, and an agent. Nothing here ever leaves this computer.
-// Every story has its own exchange, its own folder and its own copy of the app, and they all run at once.
+// Every story has its own exchange, its own folder and its own copy of the app, and many run at once.
 // Usage: cargo build --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs [story,story]
 import { spawn } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import readline from 'node:readline'; import http from 'node:http';
 import { exchange } from './pretend_exchange.mjs'; import { block, knock, sign } from './knock.mjs';
@@ -327,5 +327,6 @@ const stories = {
   },
 };
 const only = process.argv[2]?.split(','); if (only) for (const k of Object.keys(stories)) if (!only.includes(k)) delete stories[k];
-await Promise.all(Object.entries(stories).map(async ([n, f]) => { const h = new Home(n); try { await f(h); await h.done(); } catch (x) { h.is('the story broke', false, x.stack + '\n' + h.log.slice(-600)); h.p?.kill('SIGKILL'); h.X?.close(); } }));
+// Two for each processor. With all of them on a small computer every answer is slow, and then we'd be testing the computer.
+const todo = Object.entries(stories); await Promise.all(Array.from({ length: +(process.env.AT_ONCE ?? 2 * os.availableParallelism()) }, async () => { for (let s; (s = todo.shift());) { const [n, f] = s, h = new Home(n); try { await f(h); await h.done(); } catch (x) { h.is('the story broke', false, x.stack + '\n' + h.log.slice(-600)); h.p?.kill('SIGKILL'); h.X?.close(); } } }));
 fs.rmSync(root, { recursive: true, force: true }); console.log(`${ok} right, ${bad} wrong, ${((Date.now() - T0) / 1000).toFixed(0)} s`); process.exit(bad ? 1 : 0);
