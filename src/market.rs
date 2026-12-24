@@ -275,6 +275,8 @@ impl Book {
 
 /// The highest offer to buy and the lowest price for sale, right now.
 type Best = (Option<f64>, Option<f64>);
+/// Halfway between the two, when they're close. Between 5¢ and 99¢ there's no price, and taking one could look like a day's loss and stop someone's betting.
+fn middle((bid, ask): Best) -> Option<f64> { let (b, a) = (bid?, ask?); (a - b < 0.1 + EPS).then_some((a + b) / 2.0) }
 /// Requests of one kind: when the latest ones went, and until when nobody asks because the exchange said so.
 /// Everyone on this computer waits in the same one. Whoever is about to bet goes before those who only watch.
 struct Lane { most: usize, every: f64, went: VecDeque<Instant>, shut: Option<Instant>, /* who waits, oldest first */ line: VecDeque<(u64, String)>, n: u64, /* what someone needs right now, and how many of them */ eager: HashMap<String, u32> }
@@ -409,7 +411,7 @@ impl Market {
     pub async fn soon<T: Send + 'static>(&self, f: impl Future<Output = T> + Send + 'static) -> Option<T> { tokio::time::timeout(self.secs(2.0).max(Duration::from_millis(500)), tokio::spawn(f)).await.ok()?.ok() }
     pub async fn peek(&self, slug: &str, ttl: f64) -> Option<Res<Arc<Book>>> { let (m, slug) = (self.clone(), slug.to_string()); self.soon(async move { m.book(&slug, ttl).await }).await }
     /// The middle price of a game that people trade right now. One list has every game of its league, so it costs no request of its own.
-    pub async fn listed(&self, slug: &str) -> Option<f64> { let (bid, ask) = self.best(slug).await?; Some((bid? + ask?) / 2.0) }
+    async fn listed(&self, slug: &str) -> Option<f64> { middle(self.best(slug).await?) }
     /// What a share of the long side is worth to someone practicing, and whether that's final.
     pub async fn worth(&self, slug: &str) -> Option<(f64, bool)> {
         if let Some(p) = self.listed(slug).await { return Some((p, false)) }
@@ -468,6 +470,10 @@ mod tests {
         // Told to wait: nobody goes before that.
         l.shut = Some(t + s(60.0));
         assert_eq!((go(&mut l, 30.0), go(&mut l, 60.0)), (Some(s(60.0)), None));
+    }
+    #[test]
+    fn an_empty_market_has_no_middle() {
+        assert_eq!([(Some(0.40), Some(0.42)), (Some(0.40), Some(0.50)), (Some(0.05), Some(0.99)), (None, Some(0.42))].map(|x| middle(x).map(round)), [Some(0.41), Some(0.45), None, None]);
     }
     #[test]
     fn whoever_bets_goes_before_whoever_watches() {
