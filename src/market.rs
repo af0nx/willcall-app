@@ -304,8 +304,8 @@ pub struct Market {
 impl Market {
     pub fn new() -> Self {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent(place::AGENT).build().expect("could not start");
-        Market { http, base: place::public(), pace: place::pace(), // Their documentation says 25 a second. For single markets they stop answering after about 8 in 10 seconds.
-            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 10.0)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default() }
+        Market { http, base: place::public(), pace: place::pace(), // Their documentation says 25 a second. For single markets they stop answering after about 8 in 10 seconds, and with a little more than 10 the end of one round never counts with the next.
+            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default() }
     }
     pub fn secs(&self, s: f64) -> Duration { Duration::from_secs_f64(s * self.pace) }
     async fn ask(&self, path: String) -> Res<Value> { Ok(self.dated(path).await?.0) }
