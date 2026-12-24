@@ -2,6 +2,7 @@
 //! and sends the orders you confirm. There's a practice account with made-up money, and `willcall mcp` connects your agents.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod agents;
+mod alerts;
 mod exchange;
 mod house;
 mod lab;
@@ -79,7 +80,7 @@ async fn main() {
     };
     let e = match Office::open() { Ok(e) => e, Err(x) => { window::trouble("Willcall can’t open", &format!("It couldn’t use its own files, and left them as they are.\n{x}\nIf that says permission or access denied, make sure you can write in that folder. If the disk is full, make some room. If the file is broken, move it somewhere else and open Willcall again: that part starts over."), quiet); std::process::exit(1) } };
     e.start();
-    if place::practice() { notebook::start(&e) }
+    if place::practice() { notebook::start(&e); alerts::start(&e) }
     let app = Router::new().route("/", get(pages::home)).route("/open", get(pages::open)).route("/markets", get(pages::markets)).route("/market/{cat}/{event}/{slug}", get(pages::market)).route("/confirm/{token}", get(pages::confirm)).route("/agents", get(pages::connect)).route("/makers", get(pages::makers)).route("/ui/{file}", get(pages::file))
         .route("/mcp", post(agents::serve)).route("/launch", post(launch)).merge(office::routes()).merge(scores::routes()).layer(middleware::from_fn(guard)).with_state(e.clone());
     let url = way_in(&e);

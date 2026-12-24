@@ -148,8 +148,8 @@ fn tool(name: &str, title: &str, text: &str, props: Value, need: &[&str], does: 
         "annotations": { "title": title, "readOnlyHint": does.is_none(), "destructiveHint": does == Some(true), "idempotentHint": does != Some(false), "openWorldHint": true } })
 }
 static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| tools(place::practice()));
-/// The notebook is the person's own, so an agent with its own account doesn't get it.
-fn listed(own: bool) -> Vec<&'static Value> { TOOLS.iter().filter(|t| !own || t["name"] != "notebook").collect() }
+/// The notebook and what they asked to hear about are the person's own, so an agent with its own account doesn't get them.
+fn listed(own: bool) -> Vec<&'static Value> { TOOLS.iter().filter(|t| !own || t["name"] != "notebook" && t["name"] != "tell_me_when").collect() }
 /// Each kind of money has its own tools, and never the other's.
 fn tools(practice: bool) -> Vec<Value> {
     let market = json!({ "type": "string", "description": "The market id that find_markets gives, like nba/nba-cha-orl-2026-12-23/aec-nba-cha-orl-2026-12-23." });
@@ -174,6 +174,8 @@ fn tools(practice: bool) -> Vec<Value> {
         tool("practice_bet", "Bet practice money", "Bet with the customer’s practice money. It happens right away, at the real market’s price, and nothing reaches Polymarket. Keeps to their limits.",
             json!({ "market": market, "pick": pick, "amount_usd": amount, "how": { "type": "string", "enum": ["now", "line", "maker"], "description": "now takes what’s for sale and pays the fee. line waits at one price. maker waits too, and lets the customer’s maker move the price. Waiting has no fee, may never fill, and is only for games that haven’t started." }, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "In cents, so 39 is 39¢. For line, the price to wait at, below what it costs to buy now. Without it, the order joins the best buyer. For maker, the most it may pay. Not used with now." }, "why": reason }), &["market", "pick", "amount_usd", "how"], Some(false)),
         tool("practice_cash_out", "Sell a practice bet", "Sell all of a practice bet the customer has, to whoever is buying now. It happens right away.", json!({ "market": market, "pick": pick, "why": reason }), &["market", "pick"], Some(false)),
+        tool("tell_me_when", "Tell the customer when a price is there", "Watches one side of a market while Willcall is open, and tells the customer on their screen when it costs this much or less. It buys nothing. Give nothing to read what’s being watched. At most 20 at a time, and only the customer can remove one.",
+            json!({ "market": market, "pick": pick, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "In cents, so 38 is 38¢. Before the fee, and lower than what it costs now." } }), &[], Some(false)),
         tool("notebook", "The customer’s notebook of real bets", "NOT a bet. It buys and sells nothing. The customer makes real bets themselves on Polymarket’s own site or app, and this notebook remembers them. Give nothing to read it. To write one down, only when the customer tells you they bought something (“I bought 100 Hornets at 41¢”), give market, pick, price_cents, and shares or paid_usd. Never write down a bet they didn’t tell you about, or a practice bet. Only the customer can fix or remove what’s in it.",
             json!({ "market": market, "pick": pick, "shares": { "type": "number", "exclusiveMinimum": 0, "description": "How many shares they bought. Or give paid_usd." }, "paid_usd": { "type": "number", "exclusiveMinimum": 0, "description": "Everything they paid in dollars, fee included. Or give shares." }, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "What they say a share cost, before the fee, in cents: 41 is 41¢. Ask if they didn’t say." }, "waited_in_line": { "type": "boolean", "description": "true if their order waited in line, which has no fee. false or left out if they bought right away." }, "bought": { "type": "string", "enum": ["before_start", "during_game"], "description": "Only for a game that has started: when they bought." } }), &[], Some(false)),
     ]) } else { l.extend([
@@ -215,6 +217,7 @@ async fn call(e: &App, by: &str, name: &str, a: &Value) -> Said {
         }
         "leave_line" => Ok(if e.take_out(text(a, "order")?, "An agent of yours took it out of the line.") { "It’s leaving the line. Look with my_account to see that it’s out, and what it bought before." } else { "That order isn’t in line anymore." }.into()),
         "notebook" => crate::notebook::tool(e, by, a).await,
+        "tell_me_when" => crate::alerts::tool(e, by, a).await,
         "stop_everything" => { let n = e.halt("An agent of yours pressed Stop everything."); Ok(format!("{} is off. {} leaving the line. Look with my_account to see that it’s done.", if place::practice() { "Betting" } else { "Real money" }, match n { 0 => "Nothing is".into(), 1 => "One order is".into(), n => format!("{n} orders are") })) }
         _ => Err("Unknown tool.".into()),
     }
@@ -323,7 +326,7 @@ mod tests {
     fn a_closed_app_still_says_hello() {
         let ask = |m: &str| closed(&json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": { "protocolVersion": "2025-06-18" } }), false, SHUT).unwrap();
         assert_eq!(ask("initialize")["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(ask("tools/list")["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(ask("tools/list")["result"]["tools"].as_array().unwrap().len(), 10);
         assert!(ask("tools/call")["result"]["isError"] == true && ask("what")["error"]["code"] == -32000);
         assert!(closed(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), false, SHUT).is_none());
     }
@@ -332,7 +335,7 @@ mod tests {
         let (real, play) = (tools(false), tools(true));
         for t in &real { let n = t["name"].as_str().unwrap(); assert!(!["bet", "buy", "sell", "order", "practice"].iter().any(|w| n.starts_with(w)), "{n}") }
         // The tools that do bet say so in their name, and don't exist for real money.
-        assert!(play.iter().filter(|t| t["name"].as_str().unwrap().starts_with("practice_")).count() == 2 && !play.iter().any(|t| t["name"].as_str().unwrap().starts_with("suggest")) && (real.len(), play.len()) == (7, 9));
+        assert!(play.iter().filter(|t| t["name"].as_str().unwrap().starts_with("practice_")).count() == 2 && !play.iter().any(|t| t["name"].as_str().unwrap().starts_with("suggest")) && (real.len(), play.len()) == (7, 10));
         let of = |n: &str| real.iter().find(|t| t["name"] == n).unwrap()["description"].as_str().unwrap().to_string();
         assert!(of("suggest_bet").contains("This buys nothing") && of("suggest_cash_out").contains("This sells nothing"));
     }

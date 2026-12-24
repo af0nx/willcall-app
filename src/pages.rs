@@ -24,6 +24,7 @@ pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
             a.skip href="#main" { "Skip to the page" }
             header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu.into_iter().filter(|x| play || !["scores", "notebook"].contains(&x.1)) { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } }
             div #say role="status" aria-live="polite" {}
+            @if play { div #told role="status" {} }
             main #main data-live=[(live > 0).then_some(live)] { (body) }
             footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
             dialog #ask aria-labelledby="askt" { form.stack method="dialog" { p #askt.mid {} div.row { button.btn.go value="yes" { "Yes" } button.btn value="no" { "Go back" } } } }
@@ -230,6 +231,7 @@ pub async fn markets(State(e): State<App>, h: HeaderMap, Query(q): Query<Look>) 
             Some(Ok(l)) => ul.list { @for ev in l.iter().take(80) { li.stack.tight { div.split { b { (ev.title) } span.mut.sm.nb { @if ev.game { (if ev.start > now { time::when(ev.start, now) } else { "Playing now".into() }) } } }
                 @for x in ev.lines.iter().take(if ev.game { 1 } else { 6 }) { a.pick href=(link(ev.cat, &ev.id, &x.slug)) { @if !ev.game && ev.lines.len() > 1 { span.grow { (x.name) } } span { (x.long.name) " " b { (p(x.ask)) } } span { (x.short.name) " " b { (p(x.bid.map(|b| 1.0 - b))) } } } } } } }
         }
+        @if place::practice() { (crate::alerts::all(&e)) }
     } })
 }
 pub async fn market(State(e): State<App>, h: HeaderMap, Path((c, ev, slug)): Path<(String, String, String)>) -> Response {
@@ -244,7 +246,7 @@ pub async fn market(State(e): State<App>, h: HeaderMap, Path((c, ev, slug)): Pat
         @if ev.lines.len() > 1 { div.tabs { @for x in &ev.lines { a href=(link(ev.cat, &ev.id, &x.slug)) aria-current=[(x.slug == slug).then_some("true")] { (if x.name.is_empty() || (ev.game && x.lines_up()) { "Who wins" } else { &x.name }) } } } }
         @let shown = b.as_ref().ok().cloned();
         @match b { Err(_) => p.note { "We can’t reach Polymarket’s prices right now. Load this page again in a moment." }, Ok(b) => div.side-by { @for long in [true, false] { (ticket(&ev, &l, long, &b.view(long), b.open, &a, now)) } } }
-        @if a.practice { (crate::notebook::here(&e, &ev, &l, |long| shown.as_ref().filter(|b| b.open).map(|b| b.view(long)), now)) }
+        @if a.practice { (crate::alerts::here(&e, &ev, &l)) (crate::notebook::here(&e, &ev, &l, |long| shown.as_ref().filter(|b| b.open).map(|b| b.view(long)), now)) }
         @if !l.desc.is_empty() { details { summary { "The exchange’s rules for this market" } p style="margin-top:10px" { (l.desc) } } }
     } })
 }

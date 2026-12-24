@@ -257,7 +257,7 @@ pub fn here(e: &App, ev: &Event, l: &Line, book: impl Fn(bool) -> Option<View>, 
 fn forms(x: &Entry, now: Option<f64>) -> Html {
     let to = |what: &str| format!("/api/notebook/{}/{what}", x.id);
     let usual = Entry::new(x.to.clone(), "", Much::Shares(x.shares), x.price, x.line, false, 0).map_or(x.cost, |y| y.cost);
-    html! { details { summary { (if x.end.is_none() { "Sold it, or something’s wrong?" } else { "Something’s wrong?" }) } div.stack.wide style="margin-top:14px" {
+    html! { details { summary.small { (if x.end.is_none() { "Sold it, or something’s wrong?" } else { "Something’s wrong?" }) } div.stack.wide style="margin-top:14px" {
         @if x.end.is_none() {
             form.stack data-do=(to("sell")) { h3 { "I sold it, or some of it" } div.each { label { "Shares you sold" input data-j="shares:num" inputmode="decimal" autocomplete="off" required value=(count(x.left()).replace(',', "")); } (cost(now, "Price of a share, before the fee")) } (way("How you sold it", false)) div { button.btn.small type="submit" { "Write the sale down" } } }
             form.stack data-do=(to("end")) { h3 { "I know how it ended" } @if !x.to.slug.is_empty() { p.sm.mut { "Willcall asks Polymarket by itself. Only say it if that never comes, and it’s marked as told by you." } } (outcome(false)) div { button.btn.small type="submit" { "Write down how it ended" } } }
@@ -313,6 +313,7 @@ async fn page(State(e): St, h: HeaderMap, Query(q): Query<Look>) -> Response {
     shell("Your notebook", "notebook", if l.iter().any(|x| x.end.is_none()) { 5 } else { 0 }, html! { div.stack.wide {
         div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket’s site or app. Willcall only knows what’s written here: it can’t see your account there, and nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
         @if !l.is_empty() { dl.facts { div { dt { "won or lost, on what’s finished" } dd { (gain(made)) } } div { dt { "bets finished" } dd { (past.len()) } } div { dt { "paid in fees" } dd { (money(l.iter().map(|x| x.fee + x.sales.iter().map(|s| s.fee).sum::<f64>()).sum::<f64>())) } } div { dt { "paid for open bets" } dd { (money(open.iter().map(|x| x.cost).sum::<f64>())) } } } }
+        @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, &past, &v, &b)) } }
         div.cols {
             div.stack.wide {
                 section.stack { div { h2 { "Write a bet down" } p { "Find the game or question, then say how much and at what price." } }
@@ -329,13 +330,12 @@ async fn page(State(e): St, h: HeaderMap, Query(q): Query<Look>) -> Response {
             div.stack.wide {
                 @if l.is_empty() { section.tint.stack { h2 { "What it tells you" } ul.steps.dots { li { "What your bets made after fees." } li { "If you buy better than the price when the game starts. That says something after " (crate::start::GAMES) " games." } li { "If luck could explain your results." } } p { "An agent can write one down too. Tell it: “I bought 100 Hornets at 41¢.”" } } }
                 @else {
-                    section.tint.stack { @let w = scores::words(&v); h2 { (w.0) } p { (w.1) } p.sm.mut { "It only judges the bets that are written down. Leave out the losers, and it’s wrong." @if said > 0 { " You said how " (said) (if said == 1 { " of them ended." } else { " of them ended." }) } } }
+                    section.tint.stack { @let w = scores::words(&v); h2 { (w.0) } p { (w.1) } p.sm.mut { "It only judges the bets that are written down. Leave out the losers, and it’s wrong." @if said > 0 { " You said how " (said) " of them ended." } } }
                     (scores::bought(&b, 1, "you"))
                 }
                 p.sm.mut { "“Start over” in practice never touches this page. It’s kept in notebook.json, in " span.path { (place::folder().display()) } "." }
             }
         }
-        @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, &past, &v, &b)) } }
     } })
 }
 fn table(e: &App, past: &[Past], v: &Verdict, b: &Beat) -> Html {
