@@ -66,7 +66,8 @@ pub fn address(url: &str) -> Result<String, String> {
     // A rehearsal only ever talks to this computer.
     if here && ["http", "https"].contains(&u.scheme()) || u.scheme() == "https" && !cfg!(feature = "rehearsal") { Ok(u.into()) } else { Err("A maker on another computer needs an address that starts with https.".into()) }
 }
-static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(2)).redirect(reqwest::redirect::Policy::none()).no_proxy().user_agent(place::AGENT).build().expect("could not start"));
+// Windows takes 2 seconds to say that nobody is at an address, so we stop knocking after 1 and say so ourselves.
+static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::builder().timeout(Duration::from_secs(2)).connect_timeout(Duration::from_secs(1)).redirect(reqwest::redirect::Policy::none()).no_proxy().user_agent(place::AGENT).build().expect("could not start"));
 /// A maker's answer: {"price": 0.40}, {} to stay, or {"leave": true}.
 fn read(b: &[u8]) -> Says {
     let Some(Value::Object(o)) = serde_json::from_slice(b).ok() else { return Says::Nothing("its answer isn’t a JSON object".into()) };
@@ -81,7 +82,7 @@ pub async fn ask(c: &Choice, q: &Value) -> Says { if c.url.is_empty() { climb(q)
 pub async fn hear(url: &str, q: &Value) -> (Says, String) {
     let mut b = vec![];
     let go = async {
-        let mut r = HTTP.post(url).json(q).send().await.map_err(|e| if e.is_timeout() { "it took more than 2 seconds" } else { "nothing answers at its address" }.to_string())?;
+        let mut r = HTTP.post(url).json(q).send().await.map_err(|e| if e.is_timeout() && !e.is_connect() { "it took more than 2 seconds" } else { "nothing answers at its address" }.to_string())?;
         if !r.status().is_success() { return Err(format!("it answered with status {}", r.status().as_u16())) }
         while let Some(x) = r.chunk().await.map_err(|_| "it stopped in the middle of its answer".to_string())? { b.extend_from_slice(&x); if b.len() > 4096 { return Err("its answer is too long".into()) } }
         Ok(read(&b))
