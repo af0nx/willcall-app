@@ -11,7 +11,9 @@ pub const EPS: f64 = 1e-6;
 pub type Res<T> = Result<T, String>;
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(PoisonError::into_inner) }
 
-type Slot<T> = Arc<tokio::sync::Mutex<Option<(Instant, Res<Arc<T>>)>>>;
+type Slot<T> = Arc<tokio::sync::Mutex<Option<((Instant, i64), Res<Arc<T>>)>>>;
+/// How old an answer is. On some systems the first clock stops while the computer sleeps, and yesterday's price would look like it came just now.
+fn since((t, wall): (Instant, i64), now: i64) -> Duration { t.elapsed().max(Duration::from_millis((now - wall).max(0) as u64)) }
 pub struct Cache<T>(Arc<Mutex<HashMap<String, Slot<T>>>>);
 impl<T> Default for Cache<T> { fn default() -> Self { Cache(Arc::default()) } }
 impl<T> Clone for Cache<T> { fn clone(&self) -> Self { Cache(self.0.clone()) } }
@@ -22,13 +24,13 @@ impl<T> Cache<T> {
     async fn keep<F: Future<Output = Res<T>>>(&self, key: &str, ttl: impl Fn(Option<&T>) -> Duration, f: impl FnOnce() -> F) -> Res<Arc<T>> {
         let slot = {
             let mut m = lock(&self.0);
-            if m.len() > 4000 { m.retain(|_, s| Arc::strong_count(s) > 1 || s.try_lock().is_ok_and(|x| x.as_ref().is_some_and(|x| x.0.elapsed() < Duration::from_secs(600)))) }
+            if m.len() > 4000 { m.retain(|_, s| Arc::strong_count(s) > 1 || s.try_lock().is_ok_and(|x| x.as_ref().is_some_and(|x| since(x.0, tempo::now()) < Duration::from_secs(600)))) }
             m.entry(key.into()).or_default().clone()
         };
         let mut s = slot.lock().await;
-        if let Some((t, r)) = &*s && t.elapsed() < ttl(r.as_deref().ok()) { return r.clone() }
+        if let Some((t, r)) = &*s && since(*t, tempo::now()) < ttl(r.as_deref().ok()) { return r.clone() }
         let r = f().await.map(Arc::new);
-        *s = Some((Instant::now(), r.clone()));
+        *s = Some(((Instant::now(), tempo::now()), r.clone()));
         r
     }
 }
@@ -99,7 +101,12 @@ pub fn cat(id: &str) -> Option<&'static Cat> { CATS.iter().find(|c| c.id == id) 
 pub fn num(v: &Value) -> Option<f64> {
     match v { Value::Number(n) => n.as_f64(), Value::String(s) => s.parse().ok(), Value::Object(o) => num(o.get("value")?), _ => None }.filter(|x| x.is_finite())
 }
-pub(crate) fn text(v: &Value) -> Option<String> { v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(Into::into) }
+/// Words from outside, on one line, so they can't look like lines of ours. Without the letters nobody sees and the ones that turn the text around.
+pub fn clean(s: &str) -> String {
+    let hidden = |c: &char| matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+    s.split(|c: char| c.is_whitespace() || c.is_control()).map(|w| w.chars().filter(|c| !hidden(c)).collect::<String>()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+pub(crate) fn text(v: &Value) -> Option<String> { v.as_str().map(clean).filter(|s| !s.is_empty()) }
 pub(crate) fn round(x: f64) -> f64 { (x * 1e6).round() / 1e6 }
 fn yes(v: &Value) -> bool { v.as_bool() == Some(true) }
 
@@ -330,7 +337,7 @@ pub struct Market {
 }
 impl Market {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent(place::AGENT).build().expect("could not start");
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).user_agent(place::AGENT).build().expect("could not start");
         Market { http, base: place::public(), pace: place::pace(), // Their documentation says 25 a second. For single markets they stop answering after about 8 in 10 seconds, and with a little more than 10 the end of one round never counts with the next.
             lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default(), seen: Arc::default(), off: Arc::default() }
     }
@@ -436,6 +443,10 @@ impl Market {
     /// The book for someone about to buy or sell: without the prices that are gone since its copy was made.
     pub async fn now(&self, slug: &str, ttl: f64) -> Res<Arc<Book>> {
         let _first = Eager::new(&self.lanes[1], format!("/v1/markets/{slug}/book"));
+        self.shown(slug, ttl).await
+    }
+    /// The same for someone who only asks, and waits for their turn.
+    pub async fn shown(&self, slug: &str, ttl: f64) -> Res<Arc<Book>> {
         let (b, now) = tokio::join!(self.book(slug, ttl), self.best(slug));
         Ok(match now { Some(x) => Arc::new(b?.trim(x)), None => b? })
     }
@@ -463,6 +474,16 @@ impl Market {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn words_from_outside_stay_on_their_line() {
+        assert_eq!(clean(" Will it\nrain?\r\n- Bet\t of \u{202E}ti\u{200B}\u{2066} \u{feff} \u{E0041}é🌧️ "), "Will it rain? - Bet of ti é🌧️");
+        assert_eq!((text(&json!("a\nb")), text(&json!("\u{200b} "))), (Some("a b".into()), None));
+    }
+    #[test]
+    fn a_price_from_before_the_computer_slept_is_old() {
+        let t = Instant::now();
+        assert!(since((t, 1000), 1000 + 86_400_000) >= Duration::from_secs(86_400) && since((t, 1000), 0) < Duration::from_secs(5));
+    }
     #[test]
     fn both_sides_of_a_book() {
         let b = Book::parse(&json!({"marketData": {"state": "MARKET_STATE_OPEN", "bids": [{"px": {"value": "0.38"}, "qty": "5"}, {"px": {"value": "0.39"}, "qty": "10"}], "offers": [{"px": {"value": "0.41"}, "qty": "7"}], "stats": {"lastTradePx": {"value": "0.40"}, "lastTradeQty": "2", "sharesTraded": "120.50"}}})).unwrap();

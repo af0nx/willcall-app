@@ -1,6 +1,6 @@
 //! Agents with a practice account of their own, so they can be compared. The person sees and runs all of them. Each agent has one secret, and it opens one account.
 //! With a real account none of this exists.
-use crate::{market::lock, office::{App, Out, Press, no, read, say, write}, orders::Limits, passkey::secret, pages, place, time};
+use crate::{market::{clean, lock}, office::{App, Out, Press, no, read, say, write}, orders::Limits, passkey::secret, pages, place, time};
 use axum::{Json, Router, extract::{Path, State}, http::HeaderMap, response::Response, routing::{get, post}};
 use maud::{Html, html};
 use serde::{Deserialize, Serialize};
@@ -38,11 +38,13 @@ fn keep(p: &Players) -> Out<()> { write(FILE, &serde_json::to_vec(&List { list: 
 pub fn again(e: &App) { let mut p = lock(&e.players); p.again += 1; let _ = keep(&p); }
 /// The secret of one agent, for `willcall mcp --as`.
 pub fn key(id: &str) -> Option<String> { read::<List>(FILE).ok()??.list.into_iter().find(|p| p.id == id).map(|p| p.secret) }
+/// The person's own, and names Windows keeps for itself, where a folder can't have them.
+const NOT: [&str; 23] = ["you", "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
 /// A name people can type in a command: Claude Opus is claude-opus. `you` is the person's own account.
 fn plain(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let s = name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
     let s = if s.is_empty() { "agent".into() } else { s };
-    std::iter::once(s.clone()).chain((2..).map(|i| format!("{s}-{i}"))).find(|x| x != "you" && !taken(x)).expect("numbers don’t end")
+    std::iter::once(s.clone()).chain((2..).map(|i| format!("{s}-{i}"))).find(|x| !NOT.contains(&x.as_str()) && !taken(x)).expect("numbers don’t end")
 }
 
 /* ---------- buttons ---------- */
@@ -50,7 +52,7 @@ type St = State<App>;
 #[derive(Deserialize)]
 struct New { name: String }
 async fn add(State(e): St, _: Press, Json(b): Json<New>) -> Out {
-    let name = b.name.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let name = clean(&b.name);
     if name.is_empty() || name.chars().count() > 30 { return Err(no("Give it a name of up to 30 letters.")) }
     let mut p = lock(&e.players);
     if p.seats.len() >= MOST { return Err(no("Ten agents at most. Remove one first.")) }
@@ -142,6 +144,7 @@ mod tests {
     #[test]
     fn a_name_can_be_typed_and_is_never_a_way_out_of_the_folder() {
         let n = |s: &str| plain(s, |x| ["claude", "claude-2"].contains(&x));
+        assert_eq!([n("Con"), n("console")], ["con-2", "console"].map(String::from));
         assert_eq!([n("Claude Opus"), n("Claude"), n("You"), n("../../x"), n("🤖"), n("Zoë; rm -rf")], ["claude-opus", "claude-3", "you-2", "x", "agent", "zo-rm-rf"].map(String::from));
     }
 }
