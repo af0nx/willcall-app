@@ -43,7 +43,12 @@ pub fn told(e: &App, n: usize) -> String {
 
 /* ---------- a file to take away ---------- */
 /// Text for a spreadsheet, that can't turn into a formula.
-pub fn cell(s: &str) -> String { let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.into() }; format!("\"{}\"", s.replace('"', "\"\"")) }
+pub fn cell(s: &str) -> String {
+    // Where a comma is for decimals, a spreadsheet starts a new cell at every semicolon, also in the middle of our quotes.
+    let mut s: String = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.into() };
+    if let Some((a, b)) = s.split_once(';') { s = format!("{a};{}", b.split(';').map(|x| if x.trim_start().starts_with(['=', '+', '-', '@', '"']) { format!("'{x}") } else { x.into() }).collect::<Vec<String>>().join(";")) }
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
 pub fn day(t: i64) -> String { let d = time::et(t); format!("{}-{:02}-{:02} {:02}:{:02}", d.y, d.m, d.d, d.h, d.min) }
 fn csv(a: &Real) -> String {
     let mut o = String::from("\u{feff}bought (New York time),ended (New York time),market,pick,how,shares,paid with fees,of that and of selling: fees,got back,result,saved by waiting,how it ended,reason to buy,reason to sell,agent,paid a share with fees,price when the game started,no such price because it\r\n");
@@ -191,6 +196,7 @@ mod tests {
         a.history.end(Past { cat: "nba".into(), event: "g".into(), slug: "s".into(), title: "Hornets at Magic".into(), pick: "Hornets".into(), at: 1_798_045_200_000, end: 1_798_056_000_000, paid: Some(1.0), tale });
         let t = csv(&a);
         assert_eq!(t.lines().nth(1).unwrap(), "2026-12-23 12:00,2026-12-23 15:00,\"Hornets at Magic\",\"Hornets\",bought right away,100.00,41.67,1.67,100.00,58.33,0.00,won,\"'=HYPERLINK(\"\"http://x\"\"), they’re rested\",\"\",\"Claude\",0.4167,,\"from before Willcall kept that price\"");
+        assert_eq!((cell("a; =1+1;b;-2"), cell("x;\"=1\"")), ("\"a;' =1+1;b;'-2\"".into(), "\"x;'\"\"=1\"\"\"".to_string()));
         assert_eq!((t.lines().count(), t.lines().next().unwrap().split(',').count()), (2, 18));
     }
 }

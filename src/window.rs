@@ -27,7 +27,7 @@ fn own(browser: PathBuf, url: &str) -> Command {
     c
 }
 fn tab(url: &str) -> Command {
-    let mut c = if cfg!(windows) { let mut c = Command::new("rundll32"); c.arg("url.dll,FileProtocolHandler"); c } else { Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }) };
+    let mut c = if cfg!(windows) { /* by its full name, or Windows would first look for one next to our own file, which can be in Downloads */ let mut c = Command::new(std::env::var_os("SystemRoot").map_or("rundll32".into(), |r| PathBuf::from(r).join("System32\\rundll32.exe"))); c.arg("url.dll,FileProtocolHandler"); c } else { Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }) };
     c.arg(url);
     c
 }
@@ -54,8 +54,9 @@ pub fn trouble(title: &str, text: &str, quiet: bool) {
     terminal();
     eprintln!("{title}\n{text}");
     if quiet || cfg!(feature = "rehearsal") || (!cfg!(windows) && std::io::stderr().is_terminal()) { return }
-    let p = std::env::temp_dir().join("willcall-could-not-open.html");
-    if std::fs::write(&p, page(title, text)).is_ok() { let _ = start(tab(&p.to_string_lossy())); }
+    // A new name each time, and never one that's there: others can write in this folder too.
+    let p = std::env::temp_dir().join(format!("willcall-could-not-open-{}.html", &crate::passkey::secret()[..12]));
+    if std::fs::File::create_new(&p).and_then(|mut f| std::io::Write::write_all(&mut f, page(title, text).as_bytes())).is_ok() { let _ = start(tab(&p.to_string_lossy())); }
 }
 fn page(title: &str, text: &str) -> String { maud::html! { (maud::DOCTYPE) html lang="en" { head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; meta name="color-scheme" content="light dark"; title { (title) } } body style="font: 1.1rem/1.5 system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 0 1.4rem" { h1 { (title) } @for l in text.lines() { p { (l) } } } } }.into_string() }
 /// On Windows an app with a window has no terminal, not even when it's started from one. This borrows the one it was started from, for what's only words.

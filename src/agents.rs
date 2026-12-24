@@ -2,7 +2,7 @@
 //! An agent can't bet real money. What it suggests waits on the Willcall page until the customer opens it, sees the price and says yes with their passkey.
 //! Practice money is different: an agent bets with it by itself, through tools that only exist while practicing.
 //! `willcall mcp` speaks over stdin and stdout and passes everything on to the copy that's running. The same thing answers at /mcp for agents that prefer an address.
-use crate::{market::{CATS, EPS, Event, Line, Team, cat, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, passkey::secret, place, practice::START, states, time};
+use crate::{door, market::{CATS, EPS, Event, Line, Team, cat, clean, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, passkey::secret, place, practice::START, states, time};
 use axum::{Json, body::Bytes, extract::State, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -68,12 +68,14 @@ async fn answer(e: &App, web: Option<&HeaderMap>, v: &Value) -> (StatusCode, Opt
     }
     let mut r = match (method, new) {
         ("server/discover", true) => json!({ "supportedVersions": [NEW, OLD[0], OLD[1], OLD[2]], "capabilities": { "tools": {} }, "instructions": about(!e.name.is_empty()), "ttlMs": 3_600_000, "cacheScope": "public" }),
-        ("initialize", false) => { let want = p["protocolVersion"].as_str().unwrap_or(""); if let Some(n) = p["clientInfo"]["title"].as_str().or(p["clientInfo"]["name"].as_str()) { *lock(&e.who) = short(n, 40) } json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": { "tools": {} }, "serverInfo": me(), "instructions": about(!e.name.is_empty()) }) }
+        ("initialize", false) => { let want = p["protocolVersion"].as_str().unwrap_or(""); if let Some(n) = p["clientInfo"]["title"].as_str().or(p["clientInfo"]["name"].as_str()) { *lock(&e.who) = named(n) } json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": { "tools": {} }, "serverInfo": me(), "instructions": about(!e.name.is_empty()) }) }
         ("ping", false) => json!({}),
         ("tools/list", _) => { let mut r = json!({ "tools": listed(!e.name.is_empty()) }); if new { r["ttlMs"] = json!(3_600_000); r["cacheScope"] = json!("public") } r }
         ("tools/call", _) => {
             let Some(tool) = p["name"].as_str().filter(|n| listed(!e.name.is_empty()).iter().any(|t| t["name"] == *n)) else { return error(id, Bad(StatusCode::OK, -32602, format!("Unknown tool: {}", p["name"].as_str().unwrap_or("")), None)) };
-            let by = p["_meta"]["io.modelcontextprotocol/clientInfo"]["name"].as_str().map_or_else(|| lock(&e.who).clone(), |n| short(n, 40));
+            let by = p["_meta"]["io.modelcontextprotocol/clientInfo"]["name"].as_str().map_or_else(|| lock(&e.who).clone(), named);
+            // A few at a time, so nobody's questions fill the line everyone shares. Taking orders out never waits.
+            let _turn = if ["stop_everything", "leave_line"].contains(&tool) { None } else { e.turns.acquire().await.ok() };
             let r = if e.calm(PER_MINUTE) { call(e, &by, tool, &p["arguments"]).await } else { Err("Too many questions in a minute. Wait a moment and try again.".into()) };
             json!({ "content": [{ "type": "text", "text": r.as_ref().unwrap_or_else(|x| x) }], "isError": r.is_err() })
         }
@@ -83,7 +85,10 @@ async fn answer(e: &App, web: Option<&HeaderMap>, v: &Value) -> (StatusCode, Opt
     (StatusCode::OK, Some(json!({ "jsonrpc": "2.0", "id": id, "result": r })))
 }
 /// Text from an agent, on one line and never longer than this.
-fn short(s: &str, n: usize) -> String { let t = s.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "); if t.chars().count() > n { t.chars().take(n - 1).chain(['…']).collect() } else { t } }
+fn short(s: &str, n: usize) -> String { let t = clean(s); if t.chars().count() > n { t.chars().take(n - 1).chain(['…']).collect() } else { t } }
+
+/// What an agent calls itself. It can't say it's the person, or us, or nobody.
+fn named(s: &str) -> String { let t = short(s, 40); if t.is_empty() || ["you", "willcall"].contains(&t.to_lowercase().as_str()) { "An agent".into() } else { t } }
 
 /// Only programs on this computer that know the agents' secret. A page in a browser never does, and says where it comes from.
 pub async fn serve(State(e): State<App>, h: HeaderMap, body: Bytes) -> Response {
@@ -109,7 +114,7 @@ pub async fn serve(State(e): State<App>, h: HeaderMap, body: Bytes) -> Response 
 /// `own`: the agent with an account of its own that this is, from `willcall mcp --as name`.
 pub async fn stdio(own: Option<String>) {
     use std::io::{BufRead, Write};
-    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).no_proxy().build().expect("could not start");
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).no_proxy().build().expect("could not start");
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(16);
     std::thread::spawn(move || for l in std::io::stdin().lock().lines() { match l { Ok(l) if l.trim().is_empty() => {} Ok(l) => if tx.blocking_send(l).is_err() { break }, Err(_) => break } });
     while let Some(l) = rx.recv().await {
@@ -117,11 +122,13 @@ pub async fn stdio(own: Option<String>) {
         let key = match &own { Some(id) => players::key(id), None => read::<Local>("local.json").ok().flatten().map(|l| l.agent) };
         let gone = own.is_some() && key.is_none();
         let key = key.unwrap_or_default();
-        let r = match http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(key).header("content-type", "application/json").header("x-stdin", "1").body(l.clone()).send().await {
+        // Someone else can be at our address while Willcall is closed. They get neither the secret nor the question.
+        let ours = match read::<Local>("local.json").ok().flatten() { Some(l) => door::ours(&http, &l.launch).await.is_some(), None => false };
+        let r = if !ours { Err(()) } else { match http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(key).header("content-type", "application/json").header("x-stdin", "1").body(l.clone()).send().await {
             Ok(r) if r.status() == StatusCode::UNAUTHORIZED => Err(()),
             Ok(r) => r.text().await.map_err(|_| ()),
             Err(_) => Err(()),
-        };
+        } };
         let out = r.unwrap_or_else(|_| closed(&serde_json::from_str(&l).unwrap_or_default(), own.is_some(), if gone { GONE } else { SHUT }).map_or(String::new(), |v| v.to_string()));
         if !out.is_empty() { let mut o = std::io::stdout().lock(); if writeln!(o, "{out}").and_then(|_| o.flush()).is_err() { break } }
     }
@@ -286,7 +293,7 @@ async fn find(e: &App, a: &Value) -> Said {
 }
 async fn details(e: &App, a: &Value) -> Said {
     let (ev, l) = market(e, a).await?;
-    let (b, now) = (e.m.now(&l.slug, 3.0).await.map_err(|_| "We can’t reach Polymarket’s prices right now. Try again in a moment.")?, time::now());
+    let (b, now) = (e.m.shown(&l.slug, 3.0).await.map_err(|_| "We can’t reach Polymarket’s prices right now. Try again in a moment.")?, time::now());
     let mut o = vec![format!("{}{}.{}", ev.title, if ev.game { format!(", {}", if ev.start > now { time::when(ev.start, now) } else { "playing now".into() }) } else { String::new() }, if b.open { "" } else { " Trading is stopped right now." })];
     if !l.name.is_empty() { o.push(format!("The question: {}.", l.name)) }
     for long in [true, false] {
@@ -320,6 +327,7 @@ mod tests {
     #[test]
     fn text_from_agents_stays_small_and_on_one_line() {
         assert_eq!(short("  a\n\tb \u{7} c ", 40), "a b c");
+        assert_eq!(["", " \u{200b}", "You", "willcall", "Claude\n"].map(named), ["An agent", "An agent", "An agent", "An agent", "Claude"].map(String::from));
         assert_eq!(short(&"x".repeat(50), 10), format!("{}…", "x".repeat(9)));
     }
     #[test]

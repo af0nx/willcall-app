@@ -1,6 +1,6 @@
 //! The notebook: bets people made themselves on Polymarket's own site or app, written down here by them or by an agent they told.
 //! Willcall follows the price and how it ends, and knows nothing else about them. Nothing in this file can send an order, and practice never touches it.
-use crate::{agents, exchange::FEE, market::{CATS, Cat, EPS, Event, Line, View, cat, lock}, office::{App, Out, Press, read, say, write}, orders::{Clock, Target, cents, count, fee, money}, pages::{self, gain, shell, stamp, stranger}, passkey::secret, place, results::{Past, Tale, Verdict, random, verdict}, scores::{self, cell, day}, start::{Beat, Gap, Kick, beat, told}, time, welcome};
+use crate::{agents, exchange::FEE, market::{CATS, Cat, EPS, Event, Line, View, cat, clean, lock}, office::{App, Out, Press, read, say, write}, orders::{Clock, Target, cents, count, fee, money}, pages::{self, gain, shell, stamp, stranger}, passkey::secret, place, results::{Past, Tale, Verdict, random, verdict}, scores::{self, cell, day}, start::{Beat, Gap, Kick, beat, told}, time, welcome};
 use axum::{Json, Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::{get, post}};
 use maud::{Html, html};
 use serde::{Deserialize, Serialize};
@@ -98,7 +98,7 @@ type Chance = Arc<(Vec<f64>, Beat)>;
 #[derive(Default)]
 pub struct Notes { /* newest first */ list: Mutex<Vec<Entry>>, /* the long side's price, when the app last looked at it */ now: Mutex<HashMap<String, f64>>, asked: Mutex<HashMap<String, i64>>, /* what chance does with exactly these bets */ dice: Mutex<(String, Chance)> }
 impl Notes {
-    pub fn load(&self) -> Result<(), String> { *lock(&self.list) = read::<Pages>(FILE)?.unwrap_or_default().list; Ok(()) }
+    pub fn load(&self) -> Result<(), String> { let p = read::<Pages>(FILE)?.unwrap_or_default(); if p.v > 1 { return Err(format!("{}: {}", place::folder().join(FILE).display(), crate::office::LATER)) } *lock(&self.list) = p.list; Ok(()) }
     fn see(&self) -> Vec<Entry> { lock(&self.list).clone() }
     /// Nothing counts until it's on disk.
     fn change<T>(&self, f: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>) -> Result<T, String> {
@@ -172,7 +172,7 @@ struct How { ended: String, #[serde(default)] each: Option<f64> }
 impl How { fn paid(&self) -> Result<Option<f64>, String> { match self.ended.as_str() { "won" => Ok(Some(1.0)), "lost" => Ok(Some(0.0)), "paid" => self.each.filter(|x| (0.0..=1.0).contains(x)).map(Some).ok_or("Say what each share paid, from 0¢ to 100¢.".into()), _ => Ok(None) } } }
 #[derive(Deserialize)]
 struct Hand { title: String, pick: String, #[serde(flatten)] f: Fields, #[serde(flatten)] how: How }
-fn line(s: &str) -> String { s.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").chars().take(120).collect() }
+fn line(s: &str) -> String { clean(s).chars().take(120).collect() }
 /// A market Polymarket doesn't list anymore, so all we know is what they say. Two bets with the same name for the game count as one game.
 fn by_hand(title: &str, pick: &str) -> Result<Target, String> {
     let (title, pick) = (line(title), line(pick));

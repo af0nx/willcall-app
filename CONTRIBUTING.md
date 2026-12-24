@@ -17,6 +17,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/house.rs` | Real account or practice account, decided when the app opens |
 | `src/polymarket.rs` | Polymarket US with a key |
 | `src/practice.rs` | The practice account |
+| `src/door.rs` | How your own programs find the running copy, and know it’s really Willcall |
 | `src/players.rs` | Agents with a practice account of their own. Each one is an office with its own folder and secret |
 | `src/results.rs` | What became of every bet, and how much of it luck explains. No network and no clock |
 | `src/scores.rs` | The scoreboard, the results pages and the CSV |
@@ -35,7 +36,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 ## Before you send a change
 
     cargo test
-    cargo build --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs
+    cargo build --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs && node tests/attack.mjs
 
 `node tests/rehearsal.mjs practice,makers` runs only those stories.
 

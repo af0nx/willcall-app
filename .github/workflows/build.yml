@@ -21,6 +21,8 @@ jobs:
         run: cargo test --locked -- --ignored
       - name: The whole app against a made-up exchange
         run: cargo build --locked --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs
+      - name: People and programs with bad intentions
+        run: node tests/attack.mjs
       - name: The same app in this system's Chrome, pressing its buttons
         run: |
           case "$RUNNER_OS" in macOS) c="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";; Windows) c="C:/Program Files/Google/Chrome/Application/chrome.exe";; *) c=$(command -v google-chrome);; esac
@@ -38,7 +40,6 @@ jobs:
     strategy: { matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
-    permissions: { contents: read, id-token: write, attestations: write }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,16 +65,29 @@ jobs:
           # Signed only for itself. A Mac warns about it until there's an Apple certificate.
           codesign --force -s - $app/MacOS/willcall && codesign --force -s - Willcall.app
           ditto -c -k --keepParent Willcall.app out/willcall-mac.zip
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with: { subject-path: 'out/*' }
+      - name: Open the finished file like someone who downloaded it
+        run: |
+          mkdir opened
+          case "$RUNNER_OS" in
+            Linux) tar -xzf out/willcall-linux-x86_64.tar.gz -C opened; p=opened/willcall;;
+            Windows) 7z x out/willcall-windows-x86_64.zip -oopened; p=opened/Willcall/willcall.exe;;
+            macOS) ditto -x -k out/willcall-mac.zip opened; codesign --verify --deep --strict opened/Willcall.app; p=opened/Willcall.app/Contents/MacOS/willcall;;
+          esac
+          node tests/opens.mjs "$p" "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'willcall-${{ runner.os }}', path: out/ }
   release:
     needs: package
     runs-on: ubuntu-latest
-    permissions: { contents: write }
+    timeout-minutes: 10
+    # The only job that can publish or sign. No code of ours or of a library runs here, so a bad library can't sign something else.
+    permissions: { contents: write, id-token: write, attestations: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out, pattern: 'willcall-*', merge-multiple: true }
+      - name: These three files and nothing else
+        run: test "$(ls -A out | sort | tr '\n' ' ')" = "willcall-linux-x86_64.tar.gz willcall-mac.zip willcall-windows-x86_64.zip "
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: 'out/*' }
       - run: cd out && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * --draft --title "Willcall ${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
         env: { GH_TOKEN: '${{ github.token }}' }
