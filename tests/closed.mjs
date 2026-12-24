@@ -21,5 +21,10 @@ try {
   is('and bets practice money at the real price', id, r); console.log('     ' + r?.content[0].text); r = (await use('my_account')).result; is('the account shows it', /Practice money[\s\S]*Bet: /.test(r.content[0].text), r); console.log('     ' + r.content[0].text.split('\n')[0]);
   const x = await use('suggest_bet', { market: id, pick, amount_usd: 5, how: 'now' }); is('there’s nothing for real money', x.error?.code === -32602, x); r = (await use('practice_cash_out', { market: id, pick })).result; is('it cashes out', /Sold/.test(r.content[0].text), r); console.log('     ' + r.content[0].text);
   is('no account and no key on disk', !find(dir, 'account.json') && !find(dir, 'doors.json')?.includes('vault') && find(dir, 'practice.json')); const who = [...new Set(talked)]; is('it only ever talked to Polymarket’s public prices', who.length === 1 && who[0] === 'gateway.polymarket.us:443', who); console.log('     ' + who);
-} catch (x) { is('it ran', false, x.stack); } finally { p.kill(); proxy.closeAllConnections?.(); proxy.close(); await sleep(300); fs.rmSync(dir, { recursive: true, force: true }); }
+  // Someone who pressed an icon has no terminal, so what's wrong is in a page too. It opens a browser, so only on a computer nobody is looking at.
+  if (process.env.CI) {
+    await new Promise((r) => { p.once('exit', r); p.kill(); }); const other = http.createServer((q, r) => r.end('Another program')); await new Promise((r) => other.listen(8947, '127.0.0.1', r)); const q = spawn(BIN, [], { env: { ...env, TMPDIR: dir, TEMP: dir, TMP: dir }, stdio: 'ignore' }), code = await new Promise((r) => { q.once('exit', r); setTimeout(() => { q.kill(); r('still running'); }, 20000).unref(); }), f = path.join(dir, 'willcall-could-not-open.html');
+    is('with its port taken, it says so in a page and stops', code === 1 && fs.existsSync(f) && /using port 8947/.test(fs.readFileSync(f, 'utf8')), [code, fs.existsSync(f)]); other.closeAllConnections(); other.close();
+  }
+} catch (x) { is('it ran', false, x.stack); } finally { p.kill(); proxy.closeAllConnections?.(); proxy.close(); await sleep(300); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a browser still has it open */ } }
 process.exit(bad ? 1 : 0);

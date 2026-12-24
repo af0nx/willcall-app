@@ -21,6 +21,13 @@ jobs:
         run: cargo test --locked -- --ignored
       - name: The whole app against a made-up exchange
         run: cargo build --locked --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs
+      - name: The same app in this system's Chrome, pressing its buttons
+        run: |
+          case "$RUNNER_OS" in macOS) c="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";; Windows) c="C:/Program Files/Google/Chrome/Application/chrome.exe";; *) c=$(command -v google-chrome);; esac
+          CHROME="$c" SHOTS=shots node tests/browser.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'pictures-${{ runner.os }}', path: shots/, retention-days: 14 }
       - name: Real money is closed in the app people get
         run: cargo build --locked && node tests/closed.mjs
       - name: The lab, and every maker in examples
@@ -67,6 +74,6 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { path: out, merge-multiple: true }
+        with: { path: out, pattern: 'willcall-*', merge-multiple: true }
       - run: cd out && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * --draft --title "Willcall ${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
         env: { GH_TOKEN: '${{ github.token }}' }
