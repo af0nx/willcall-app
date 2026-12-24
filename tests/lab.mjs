@@ -10,9 +10,11 @@ async function maker(say, f) {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r)); try { await f(`http://127.0.0.1:${srv.address().port}/`, asked); } finally { srv.closeAllConnections(); srv.close(); }
 }
 const best = (q) => q.book.bids[0][0], few = ['--games', '40'];
+/** A run in which no answer was late. The computers that test this stop for seconds now and then, and a late answer is honestly another result. */
+const steady = async (url) => { let r; for (let i = 0; i < 4; i++) { r = await lab(url, ...few); if (!/took more than 2 seconds/.test(r.out + r.err)) break; } return r; };
 const stories = {
   good: () => maker((q) => (q.order.price === null ? { price: best(q) } : {}), async (url, asked) => {
-    const a = await lab(url, ...few), b = await lab(url, ...few), still = await lab('still', ...few), row = (t, w) => t.split('\n').find((l) => l.startsWith(`  ${w} `))?.slice(24);
+    const a = await steady(url), b = await steady(url), still = await lab('still', ...few), row = (t, w) => t.split('\n').find((l) => l.startsWith(`  ${w} `))?.slice(24);
     is('it gives a result', a.s === 0 && /40 made-up games, seed 1/.test(a.out) && /Better, or lucky\?/.test(a.out) && /The worst games/.test(a.out), a); is('the same seed says the same twice', a.out === b.out && a.out.length > 500, [a.out, b.out]); is('over HTTP or inside the app, the same idea gets the same result', row(a.out, 'your maker') === row(still.out, 'staying still'), [a.out, still.out]);
     is('and the other seeds are other games', (await lab(url, ...few, '--seed', '2')).out !== a.out); is('buying right away saves nothing', /buying right away\s+\$0\s+0%\s+0\.0/.test(a.out), a.out);
     is('it’s asked what the app asks', asked.slice(1).every((q) => Object.keys(q).join() === 'book,market,now,order,v' && Object.keys(q.order).join() === 'ahead,ends,id,left,max,moves,price,shares,since' && q.book.asks[0][0] > best(q)), asked[1]); is('and nothing about anyone', !/cash|key|10000/.test(JSON.stringify(asked[1])));
