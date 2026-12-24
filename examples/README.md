@@ -31,7 +31,7 @@ The dollars depend on how the games are made. What counts is the order, and only
 
 How we read it:
 
-- **Going up at the end is worth it.** The maker that comes with Willcall used to lose to `hurry`, by $0.26 and $0.29 on every $100 on two sets of 1,000 games we hadn’t looked at. So now it does the same, and they’re the same maker.
+- **Going up at the end is worth it.** The maker that comes with Willcall used to lose to `hurry`, by $0.26 and $0.29 on every $100 on two sets of 1,000 games we hadn’t looked at. So now it does the same, and they’re the same maker. We also tried that one change on about 16,000 orders in past games from Polymarket’s international site. It helped there too, but much less: 3¢ to 7¢ on every $100. That’s how far off the dollars in this table can be.
 - **`maker` looks best, and we don’t trust that.** On 1,000 games each with seeds 201 and 202, it saved $0.20 and $0.08 more than ours, and the second one can be luck. It also waits one step in front of everyone, and nobody in the lab steps in front of it in turn. Real people do.
 - **`learner` isn’t better for learning.** It spends its first 50 orders trying things, and in the longer runs it was the same as ours once and worse once.
 - **`follow` gives up its place too often**, and `still` gets left behind when the price goes up.

@@ -123,9 +123,10 @@ impl Till {
     }
 }
 
-pub struct Practice { m: Market, till: Mutex<Till> }
+pub struct Practice { m: Market, /* its own file */ file: String, till: Mutex<Till> }
 impl Practice {
-    pub fn open(m: Market) -> Result<Practice, String> { Ok(Practice { m, till: Mutex::new(office::read(FILE)?.unwrap_or_else(Till::new)) }) }
+    /// `folder`: empty for the person's own account, or the folder of one agent.
+    pub fn open(m: Market, folder: &str) -> Result<Practice, String> { let file = format!("{folder}{FILE}"); Ok(Practice { m, till: Mutex::new(office::read(&file)?.unwrap_or_else(Till::new)), file }) }
     fn clock(&self) -> Clock { Clock { now: time::now(), pace: self.m.pace } }
     /// Nothing counts until it's on disk, like at an exchange.
     fn change<T>(&self, f: impl FnOnce(&mut Till) -> T) -> Said<T> {
@@ -134,16 +135,15 @@ impl Practice {
         let r = f(&mut new);
         if new != *t {
             let b = serde_json::to_vec(&new).map_err(|_| Oops::Later)?;
-            tokio::task::block_in_place(|| office::write(FILE, &b)).map_err(|_| Oops::Later)?;
+            tokio::task::block_in_place(|| office::write(&self.file, &b)).map_err(|_| Oops::Later)?;
             *t = new;
         }
         Ok(r)
     }
-    async fn view(&self, s: &Send, ttl: f64) -> Said<View> { Ok(self.m.book(&s.slug, ttl).await.map_err(|_| Oops::Later)?.view(s.long)) }
     pub async fn place(&self, s: &Send, rate: f64) -> Said<Seen> { let v = self.m.now(&s.slug, 1.0).await.map_err(|_| Oops::Later)?.view(s.long); self.change(|t| t.put(s, rate, &v, self.clock())) }
     pub async fn look(&self, id: &str, s: &Send) -> Said<Seen> {
         let late = matches!(s.life, Life::Until(t) if time::now() >= t);
-        let v = if late { View::default() } else { self.view(s, 2.5).await? };
+        let v = if late { View::default() } else { self.m.peek(&s.slug, 2.5).await.and_then(Result::ok).ok_or(Oops::Later)?.view(s.long) };
         self.change(|t| t.look(id, &v, self.clock()))?.ok_or(Oops::No("There’s no such order.".into()))
     }
     pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::says) }
@@ -151,8 +151,7 @@ impl Practice {
     pub async fn whole(&self) -> Said<Whole> {
         let l: Vec<String> = lock(&self.till).held.iter().map(|h| h.slug.clone()).collect();
         for slug in l {
-            if self.m.book(&slug, 5.0).await.is_ok_and(|b| b.open) { continue }
-            if let Some(v) = self.m.settled(&slug).await { self.change(|t| t.settle(&slug, v))? }
+            if let Some((v, true)) = self.m.worth(&slug).await { self.change(|t| t.settle(&slug, v))? }
         }
         Ok(lock(&self.till).whole())
     }

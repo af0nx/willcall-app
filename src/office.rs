@@ -1,7 +1,7 @@
 //! Your account on this computer: the only file that sends orders.
 //! Everything that costs real money starts with a button on our own page and a yes from your passkey for that exact order. Agents have no way around it.
 //! With practice money the same road leads to the practice account instead, nobody asks for a passkey, and agents may bet.
-use crate::{exchange::*, house::House, makers::{self, Choice, Says}, market::{EPS, Event, Line, Market, View, lock}, orders::*, passkey::{self, Made, Passkey, mark, secret}, place, polymarket::Us, practice::{Practice, START}, states, time, vault::{self, Secret}};
+use crate::{exchange::*, house::House, makers::{self, Choice, Says}, market::{EPS, Event, Line, Market, View, lock}, orders::*, passkey::{self, Made, Passkey, mark, secret}, place, players::Players, polymarket::Us, practice::{Practice, START}, states, time, vault::{self, Secret}};
 use axum::{Json, Router, extract::{FromRequestParts, Path, State}, http::{HeaderMap, StatusCode, header, request::Parts}, response::{IntoResponse, Response}, routing::post};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -31,7 +31,7 @@ pub fn write(name: &str, b: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, &end)?;
     // Windows can't open a folder like a file, and doesn't need this.
     #[cfg(unix)]
-    std::fs::File::open(dir)?.sync_all()?;
+    std::fs::File::open(end.parent().unwrap_or(&dir))?.sync_all()?;
     Ok(())
 }
 /// None: there's no such file yet. A file that can't be read is never replaced, because it may be someone's account.
@@ -61,7 +61,11 @@ const HOUR: i64 = 3_600_000;
 pub struct Office {
     pub m: Market, acc: Mutex<Real>, /* one conversation with the exchange at a time */ run: tokio::sync::Mutex<()>, /* what's on disk */ disk: Mutex<Vec<u8>>, /* the last change couldn't be written */ owed: AtomicBool, /* when someone last had the page open */ eyes: AtomicI64,
     /// The practice account. When it's here there is no other: no key is read, and nothing is sent to the exchange.
-    practice: Option<Arc<House>>, pub maker: Mutex<Choice>,
+    practice: Option<Arc<House>>, pub maker: Arc<Mutex<Choice>>,
+    /// Empty for the person's own account. An agent with an account of its own has an office of its own: its name, its folder, and no way to the others.
+    pub name: String, folder: String, /* removed: nothing more is done or written */ gone: AtomicBool, /* the others, which only the person's own office has */ pub players: Mutex<Players>,
+    /// The last agent that introduced itself here. Only a label: it's what the agent says, not something we checked.
+    pub who: Mutex<String>, /* this minute, and questions in it */ asks: Mutex<(i64, u32)>, /* what chance would have paid, for so many finished bets */ pub dice: Mutex<((usize, i64), Arc<Vec<f64>>)>,
     /// The key, once it's out of the password store, for as long as the app is open.
     us: tokio::sync::Mutex<Option<Arc<House>>>,
     deals: Mutex<HashMap<String, Deal>>, ideas: Mutex<Vec<Idea>>, pub doors: Mutex<Doors>, pub local: Mutex<Local>, /* one-time ways in, until when */ tickets: Mutex<HashMap<String, i64>>, pub bye: tokio::sync::Notify,
@@ -77,22 +81,48 @@ impl Office {
         { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(place::folder(), std::fs::Permissions::from_mode(0o700)); }
         let local = match read("local.json")? { Some(l) => l, None => { let l = Local { launch: secret(), agent: secret() }; write("local.json", &serde_json::to_vec(&l).unwrap()).map_err(|e| e.to_string())?; l } };
         let m = Market::new();
-        let practice = if place::practice() { Some(Arc::new(House::Practice(Practice::open(m.clone())?))) } else { None };
+        let maker = Arc::new(Mutex::new(read("maker.json")?.unwrap_or_default()));
+        let e = Office::desk(m, place::practice(), local, maker, "", "")?;
+        *lock(&e.doors) = read("doors.json")?.unwrap_or_default();
+        // With a real account there are no others.
+        if e.practice.is_some() { *lock(&e.players) = Players::open(&e)? }
+        Ok(e)
+    }
+    /// One account: the person's own, or an agent's. They share prices and the maker, and nothing else.
+    fn desk(m: Market, play: bool, local: Local, maker: Arc<Mutex<Choice>>, name: &str, folder: &str) -> Result<App, String> {
+        let practice = if play { Some(Arc::new(House::Practice(Practice::open(m.clone(), folder)?))) } else { None };
         let c = Clock { now: time::now(), pace: m.pace };
-        let mut acc = read(file(practice.is_some()))?.unwrap_or_else(|| if practice.is_some() { Real::practice(START, c) } else { Real::new(String::new()) });
+        let mut acc = read(&format!("{folder}{}", file(play)))?.unwrap_or_else(|| if play { Real::practice(START, c) } else { Real::new(String::new()) });
         // The file doesn't get to say which money it is.
-        acc.practice = practice.is_some();
+        acc.practice = play;
+        if play { acc.mend(START, c) }
         acc.moved(None, c);
-        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker: Mutex::new(read("maker.json")?.unwrap_or_default()), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::new(read("doors.json")?.unwrap_or_default()), local: Mutex::new(local), tickets: Mutex::default(), bye: Default::default() }))
+        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), bye: Default::default() }))
+    }
+    /// An account with practice money for one agent. It's never anything else, whatever the person's own is.
+    pub fn seat(&self, name: &str, folder: &str, key: String) -> Result<App, String> { Office::desk(self.m.clone(), true, Local { launch: secret(), agent: key }, self.maker.clone(), name, folder) }
+    /// Whose secret is this? The answer is the only account an agent ever gets to.
+    pub fn whose(self: &App, key: &str) -> Option<App> {
+        let is = |e: &App| aws_lc_rs::constant_time::verify_slices_are_equal(key.as_bytes(), lock(&e.local).agent.as_bytes()).is_ok();
+        if is(self) { return Some(self.clone()) }
+        lock(&self.players).seats.iter().map(|x| &x.1).find(|e| is(e)).cloned()
+    }
+    /// So many questions in a minute, for each account.
+    pub fn calm(&self, most: u32) -> bool {
+        let (mut x, minute) = (lock(&self.asks), time::now() / 60_000);
+        if x.0 != minute { *x = (minute, 0) }
+        x.1 += 1;
+        x.1 <= most
     }
     fn clock(&self) -> Clock { Clock { now: time::now(), pace: self.m.pace } }
     fn watched(&self, c: Clock) -> bool { !c.past(self.eyes.load(Relaxed), 15.0) }
     /// Safely on disk before anything else happens. False when it couldn't be.
     fn save(&self) -> bool {
+        if self.gone.load(Relaxed) { return true }
         let mut disk = lock(&self.disk);
         let Ok(b) = serde_json::to_vec(&*lock(&self.acc)) else { return false };
         if *disk == b { return true }
-        let done = tokio::task::block_in_place(|| write(file(self.practice.is_some()), &b));
+        let done = tokio::task::block_in_place(|| write(&format!("{}{}", self.folder, file(self.practice.is_some())), &b));
         self.owed.store(done.is_err(), Relaxed);
         match done { Ok(()) => *disk = b, Err(x) => { note(format!("the account could not be saved: {x}")); return false } }
         true
@@ -158,7 +188,7 @@ impl Office {
     }
     /// Everything there is to do right now, in order. Only for whoever holds `run`.
     async fn work(self: &App) {
-        if lock(&self.acc).key.is_empty() { return }
+        if self.gone.load(Relaxed) || lock(&self.acc).key.is_empty() { return }
         match self.house().await {
             Ok(h) => for _ in 0..50 {
                 let c = self.clock();
@@ -206,7 +236,9 @@ impl Office {
                 let to = &x.to;
                 // Lines close at the start, so when a game is moved up, the order leaves.
                 if self.m.event(&to.cat, &to.event).await.is_ok_and(|ev| ev.start < to.start - 60_000) { a().leave(&o, "The game starts earlier than planned, so it left the line.", self.clock()); return }
-                let v = self.m.book(&to.slug, 2.5).await.ok().map(|b| others(self.practice.is_some(), b.view(to.long), &x));
+                // Watching a line can wait for its turn. Joining one can't.
+                let b = if self.practice.is_none() { self.m.book(&to.slug, 2.5).await.ok() } else if x.part.is_none() { self.m.now(&to.slug, 2.5).await.ok() } else { self.m.peek(&to.slug, 2.5).await.and_then(Result::ok) };
+                let v = b.map(|b| others(self.practice.is_some(), b.view(to.long), &x));
                 let mut advice = None;
                 if x.how == How::Smart && let Some(v) = v.as_ref().filter(|v| v.open) {
                     let maker = lock(&self.maker).clone();
@@ -227,12 +259,18 @@ impl Office {
         self.after();
     }
     /// The account as the exchange shows it, and what everything in it is worth.
-    async fn look(&self, h: &House) -> Said<()> { let w = h.whole().await?; self.saw(w).await; Ok(()) }
+    async fn look(&self, h: &House) -> Said<()> {
+        // One list says what every game in it is worth, so ten accounts cost no more than one.
+        if self.practice.is_some() { let l: std::collections::BTreeSet<String> = self.see().bets.into_iter().filter(|b| b.to.game).map(|b| b.to.cat).collect(); for c in l.iter().filter_map(|c| crate::market::cat(c)) { let m = self.m.clone(); self.m.soon(async move { let _ = m.events(c).await; }).await; } }
+        let w = h.whole().await?;
+        self.saw(w).await;
+        Ok(())
+    }
     async fn saw(&self, w: Whole) {
         let mut set = tokio::task::JoinSet::new();
         for slug in lock(&self.acc).slugs(&w) {
-            let m = self.m.clone();
-            set.spawn(async move { match m.book(&slug, 5.0).await { Ok(b) if b.open => fair(&b).map(|p| (slug, p, false)), _ => m.settled(&slug).await.map(|p| (slug, p, true)) } });
+            let (m, play) = (self.m.clone(), self.practice.is_some());
+            set.spawn(async move { if play { return m.worth(&slug).await.map(|(p, end)| (slug, p, end)) } match m.book(&slug, 5.0).await { Ok(b) if b.open => fair(&b).map(|p| (slug, p, false)), _ => m.settled(&slug).await.map(|p| (slug, p, true)) } });
         }
         let prices: Vec<_> = set.join_all().await.into_iter().flatten().collect();
         lock(&self.acc).saw(w, &prices, self.clock());
@@ -260,8 +298,9 @@ impl Office {
         for t in l { let e = self.clone(); tokio::spawn(async move { if let Ok(h) = e.house().await { e.step(&h, t).await } }); }
     }
     pub fn start(self: &App) {
+        for (_, a) in &lock(&self.players).seats { a.start() }
         let e = self.clone();
-        tokio::spawn(async move { loop {
+        tokio::spawn(async move { while !e.gone.load(Relaxed) {
             if e.owed.load(Relaxed) { e.save(); }
             let c = e.clock();
             if lock(&e.acc).due(c, e.watched(c)) { let w = e.clone(); tokio::spawn(async move { if let Ok(_one) = w.run.try_lock() { w.work().await } }); }
@@ -300,7 +339,7 @@ impl FromRequestParts<App> for Press {
         Ok(Press(()))
     }
 }
-fn say(text: impl Into<String>) -> Out { Ok(Json(json!({ "say": text.into() })).into_response()) }
+pub fn say(text: impl Into<String>) -> Out { Ok(Json(json!({ "say": text.into() })).into_response()) }
 fn connected(e: &App) -> Out<()> { if lock(&e.acc).key.is_empty() { Err(no("Connect your Polymarket account first.")) } else { Ok(()) } }
 /// A yes from their passkey, for exactly `what`. Without one, this answer makes the page ask for it and send the same thing again.
 fn proof(e: &App, h: &HeaderMap, what: &str) -> Result<(), Response> {
@@ -435,6 +474,7 @@ async fn begin(e: &App, t: &str) -> Out<String> {
     let a = e.see();
     Ok(match a.active().find(|o| o.id == id) {
         Some(o) if o.waits() && o.part.is_some() && !o.checking() => "Your order is in line.".into(),
+        Some(_) if e.practice.is_some() => "The price is slow to come right now. This bet goes in as soon as it does, or it’s dropped. Look at the account in a minute, and don’t bet it again before that.".into(),
         Some(_) => "Polymarket hasn’t answered yet. We’re finding out what happened, and nothing is sent twice.".into(),
         None => a.orders.iter().find(|o| o.id == id).map_or(String::new(), |o| o.note.clone()),
     })
@@ -454,9 +494,28 @@ impl Office {
     /// An agent bets, with made-up money. When the account is real this does nothing, and ideas are all an agent has.
     pub async fn try_out(self: &App, i: Idea) -> Result<String, String> {
         if self.practice.is_none() { return Err("This is a real account, and only the customer can bet with it.".into()) }
+        let (by, why) = (if self.name.is_empty() { i.by.clone() } else { self.name.clone() }, i.why.clone());
         let t = open(self, i).await.map_err(|x| x.1)?;
+        if let Some(d) = lock(&self.deals).get_mut(&t) { (d.order.by, d.order.why) = (by, why) }
         begin(self, &t).await.map_err(|x| x.1)
     }
+}
+/// What the person can do with any practice account, their own or an agent's.
+impl Office {
+    /// Back to the first day. The scoreboard remembers that there was a try before this one.
+    pub async fn start_over(self: &App) -> Out<()> {
+        let Some(House::Practice(p)) = self.practice.as_deref() else { return Err(no("This is a real account.")) };
+        let _one = self.run.lock().await;
+        p.reset().map_err(|_| no("We couldn’t write that to disk, so nothing changed."))?;
+        *lock(&self.acc) = Real::practice(START, self.clock());
+        (lock(&self.deals).clear(), lock(&self.ideas).clear());
+        self.after();
+        Ok(())
+    }
+    pub fn resume(&self) -> Out<()> { lock(&self.acc).begin(self.clock())?; self.after(); Ok(()) }
+    pub fn allow(self: &App, l: Limits) -> Out<()> { let l = l.check()?; lock(&self.acc).set_limits(l, self.clock()); self.after(); self.pull(); Ok(()) }
+    /// Its last day. Once this returns, nothing is written in its folder anymore.
+    pub async fn retire(&self) { self.gone.store(true, Relaxed); let _one = self.run.lock().await; drop(lock(&self.disk)); }
 }
 async fn dismiss(State(e): St, _: Press, Path(id): Path<String>) -> Out { lock(&e.ideas).retain(|i| i.id != id); say("Gone.") }
 
@@ -501,12 +560,9 @@ async fn maker(State(e): St, _: Press, Json(c): Json<Choice>) -> Out {
 }
 /// Back to the first day of practice.
 async fn again(State(e): St, _: Press) -> Out {
-    let Some(House::Practice(p)) = e.practice.as_deref() else { return Err(no("This is a real account.")) };
-    let _one = e.run.lock().await;
-    p.reset().map_err(|_| no("We couldn’t write that to disk, so nothing changed."))?;
-    *lock(&e.acc) = Real::practice(START, e.clock());
-    (lock(&e.deals).clear(), lock(&e.ideas).clear());
-    e.after();
+    let tried = e.see().history.n > 0;
+    e.start_over().await?;
+    if tried { crate::players::again(&e) }
     say("You’re back at the start.")
 }
 async fn quit(State(e): St, _: Press) -> Out { e.bye.notify_one(); say("Willcall is closed. You can close this page too.") }
@@ -514,7 +570,7 @@ async fn quit(State(e): St, _: Press) -> Out { e.bye.notify_one(); say("Willcall
 pub fn routes() -> Router<App> {
     let r = Router::new().route("/api/stop", post(stop)).route("/api/leave/{id}", post(leave)).route("/api/dismiss/{id}", post(dismiss)).route("/api/agent", post(new_agent)).route("/api/quit", post(quit)).route("/api/maker", post(maker))
         .route("/api/limits", post(limits)).route("/api/on", post(on)).route("/api/order", post(order)).route("/api/sell", post(sell)).route("/api/idea/{id}", post(idea)).route("/api/yes/{token}", post(yes));
-    if place::practice() { return r.route("/api/practice/reset", post(again)) }
+    if place::practice() { return r.route("/api/practice/reset", post(again)).merge(crate::players::routes()) }
     // Without these, no key can even be given to us.
     r.route("/api/connect", post(connect)).route("/api/disconnect", post(disconnect)).route("/api/state", post(state)).route("/api/passkey/new", post(new_passkey)).route("/api/passkey/add", post(add_passkey))
 }

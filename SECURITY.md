@@ -8,6 +8,12 @@ Use **Report a vulnerability** on this repository’s Security tab. Please don�
 
 There’s only practice money. The app can’t take a key, and it has no way to send an order: `tests/closed.mjs` opens the normal app, bets with it, and checks that the only thing it ever talked to is Polymarket’s public prices. The rest of this page is about real money, which is switched off.
 
+Agents can have practice accounts of their own. Each has its own folder and its own secret, in files only your user can read, and that secret opens that account and no other. An agent can’t see the scoreboard, change limits, or bring back an account you removed. Only you can, on your own page. With a real account, none of these accounts exist and their secrets open nothing.
+
+That keeps honest agents apart. It doesn’t hold one that you let run any command on your computer: it runs as you, so it can read those files, take another account’s secret and bet with it. It’s made-up money, but the scoreboard is only as fair as that.
+
+The reason an agent gives for a bet is its own text. It’s shown in quotes, kept on your computer, and read by any agent that uses that same account.
+
 If you add your own maker, Willcall tells it which market you want, how many shares and up to what price. It never gets your balance or a key. It can only name a price, and the app never goes over your most.
 
 ## Where your key is

@@ -15,14 +15,14 @@ pub async fn file(Path(f): Path<String>) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 /// `live`: seconds between looks at what changed, while the page is on screen.
-fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
+pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
     let play = place::practice();
-    let menu = [("/", "home", if play { "Practice" } else { "Real money" }), ("/markets", "markets", "Markets"), ("/makers", "makers", "Makers"), ("/agents", "agents", "Your agents")];
+    let menu = [("/", "home", if play { "Practice" } else { "Real money" }), ("/markets", "markets", "Markets"), ("/scores", "scores", "Scoreboard"), ("/makers", "makers", "Makers"), ("/agents", "agents", "Your agents")];
     Web(html! { (DOCTYPE) html lang="en" {
         head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; meta name="color-scheme" content="light dark"; title { (title) " | " (NAME) } link rel="icon" href="/ui/icon.svg" type="image/svg+xml"; link rel="stylesheet" href="/ui/app.css"; script src="/ui/app.js" type="module" {} }
         body {
             a.skip href="#main" { "Skip to the page" }
-            header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } }
+            header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu.into_iter().filter(|x| play || x.1 != "scores") { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } }
             div #say role="status" aria-live="polite" {}
             main #main data-live=[(live > 0).then_some(live)] { (body) }
             footer { span { "This page is on your computer. Prices come from Polymarket US." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
@@ -31,9 +31,9 @@ fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
     } }.into_string()).into_response()
 }
 fn tag() -> Html { let play = place::practice(); html! { span.cash.play[play] { (if play { "Practice money" } else { "Real money" }) } } }
-fn oops(title: &str, text: &str) -> Response { shell(title, "", 0, html! { div.stack { h1 { (title) } p { (text) } div.row { a.btn.go href="/markets" { "See the markets" } } } }) }
+pub fn oops(title: &str, text: &str) -> Response { shell(title, "", 0, html! { div.stack { h1 { (title) } p { (text) } div.row { a.btn.go href="/markets" { "See the markets" } } } }) }
 /// Someone who didn't come from the icon.
-fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
+pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
 
 #[derive(Deserialize)]
 pub struct Ticket { t: String }
@@ -55,7 +55,7 @@ pub async fn home(State(e): State<App>, h: HeaderMap) -> Response {
 /// For someone who has never bet here.
 fn first() -> Html { html! { section.stack { h2 { "Three things to try" } ol.three.across {
     li { div.stack.tight { h3.mid { "Bet on a game" } p { "Open a market, choose “Wait in line” and see if your price comes. Waiting has no fee, but your turn may not come." } div { a.btn.go href="/markets" { "See the markets" } } } }
-    li { div.stack.tight { h3.mid { "Let your agent try" } p { "Connect Claude, Codex or another agent. It reads the real prices and bets with this practice money." } div { a.btn href="/agents" { "Connect an agent" } } } }
+    li { div.stack.tight { h3.mid { "Let your agents compete" } p { "Give Claude, Codex or your own script $10,000 each, and see who does best. Or let one bet with your practice money." } div { a.btn href="/agents" { "Connect an agent" } } } }
     li { div.stack.tight { h3.mid { "Bring your own maker" } p { "A maker moves your order while the market moves. One comes with the app, and yours can be twenty lines of code." } div { a.btn href="/makers" { "See how" } } } }
 } } } }
 fn soon() -> Html { html! { section.stack { h2 { "Real money" } p { "It isn’t open yet. It opens once Polymarket US agrees and someone from outside has checked this app." }
@@ -108,8 +108,8 @@ fn status(a: &Real) -> String {
         _ => format!("Off. {left} left the line yet. We keep asking until Polymarket confirms."),
     }
 }
-fn stamp(at: i64, now: i64) -> String { if time::et(at).n == time::et(now).n { time::clock(at) } else { format!("{}, {}", time::date(at), time::clock(at)) } }
-fn gain(x: f64) -> Html { html! { span.up[x > 0.004].down[x < -0.004] { (if x > 0.004 { "+" } else { "" }) (money(x)) } } }
+pub fn stamp(at: i64, now: i64) -> String { if time::et(at).n == time::et(now).n { time::clock(at) } else { format!("{}, {}", time::date(at), time::clock(at)) } }
+pub fn gain(x: f64) -> Html { html! { span.up[x > 0.004].down[x < -0.004] { (if x > 0.004 { "+" } else { "" }) (money(x)) } } }
 fn account(a: &Real, ideas: &[Idea], now: i64) -> Html {
     let (risk, line) = (a.risk(), a.active().collect::<Vec<_>>());
     let entry = |n: &Note| html! { li { span.mut.sm { (stamp(n.at, now)) } span { (n.text) } } };
@@ -119,11 +119,11 @@ fn account(a: &Real, ideas: &[Idea], now: i64) -> Html {
             @else if a.limits.is_some() && !a.bad && !a.bye { button.btn.go type="button" data-do="/api/on" { (if a.practice { "Turn betting on" } else { "Turn real money on" }) } } }
         @if a.bad && !a.bye { section.stack { h2 { "Connect a new key" } (paste("Connect this key")) } }
         @if !ideas.is_empty() { section.stack { div { h2 { "Ideas from your agents" } p.mut { "Nothing here has been bought or sold. The words in quotes are the agent’s, not ours." } } @for i in ideas { (idea(i, now)) } } }
-        @if a.limits.is_none() { section.stack { div { h2 { "Set your limits first" } p { "They’re checked right before every order. Start low. You can change them later." } } (limits(a, true)) } }
+        @if a.limits.is_none() { section.stack { div { h2 { "Set your limits first" } p { "They’re checked right before every order. Start low. You can change them later." } } (limits(a, true, "/api/limits")) } }
         @else {
             div.stack {
                 dl.facts { @if let Some(w) = a.worth().filter(|_| a.practice) { div { dt { "in all" @if (w - START).abs() > 0.004 { (if w > START { ", up " } else { ", down " }) (money((w - START).abs())) } } dd { (money(w)) } } } div { dt { (if a.practice { "free to bet" } else { "free at Polymarket" }) } dd { (money(a.seen.as_ref().map_or(0.0, |w| w.cash))) } } div { dt { "at risk, in bets and orders" } dd { (money(risk)) } } div { dt { "today" @if let Some(l) = a.limits { ", and we stop at " span.nb { "−" (money(l.day)) } } } dd { (gain(a.day.won)) } } }
-                @if a.practice { @if a.fails > 0 { p.sm.mut { "We can’t reach Polymarket’s prices, so this is how things were at " (time::clock(a.at)) "." } } } @else { p.sm.mut { @if a.fails > 0 { "Polymarket hasn’t answered since " (time::clock(a.at)) ", so this is how things were then. Orders in line stay in line." } @else { "As Polymarket showed it at " (time::clock(a.at)) "." } } }
+                @if a.practice { p { a href="/results" { "Your results" } " · " a href="/scores" { "Scoreboard" } } @if a.fails > 0 { p.sm.mut { "We can’t reach Polymarket’s prices, so this is how things were at " (time::clock(a.at)) "." } } } @else { p.sm.mut { @if a.fails > 0 { "Polymarket hasn’t answered since " (time::clock(a.at)) ", so this is how things were then. Orders in line stay in line." } @else { "As Polymarket showed it at " (time::clock(a.at)) "." } } }
             }
             @let new = a.practice && a.orders.is_empty() && a.bets.is_empty();
             @if new { (first()) }
@@ -136,7 +136,7 @@ fn account(a: &Real, ideas: &[Idea], now: i64) -> Html {
                     @if !a.log.is_empty() { section.stack { h2 { "What happened" } ul.list.log { @for n in a.log.iter().take(12) { (entry(n)) } } @if a.log.len() > 12 { details { summary { "Older" } ul.list.log { @for n in a.log.iter().skip(12) { (entry(n)) } } } } } }
                 }
                 div.stack.wide {
-                    section.stack { h2 { "Your limits" } (limits(a, false)) }
+                    section.stack { h2 { "Your limits" } (limits(a, false, "/api/limits")) }
                     @if !a.practice { section.stack { h2 { "Where you are" } (places(&a.state)) @if let Some(b) = states::BLOCKS.iter().find(|b| b.state == a.state) { p.note.down { (b.why) } } } }
                     section.stack { h2 { "What it costs" } p { "Buying right away has Polymarket’s fee. It’s highest at 50¢, where 100 shares pay $1.74. Waiting in line has no fee, and " (NAME) " adds nothing." } }
                     @if a.practice { (rules()) (soon()) } @else {
@@ -165,11 +165,11 @@ fn rules() -> Html { html! {
         div { button.btn.small type="button" data-do="/api/practice/reset" data-ask={ "Start over with " (money(START)) "? Your practice bets, orders and history are deleted." } { "Start over" } }
     }
 } }
-fn limits(a: &Real, first: bool) -> Html {
+pub fn limits(a: &Real, first: bool, to: &str) -> Html {
     let l = a.limits.unwrap_or_default();
     let Limits { risk, order, day } = l;
     let one = |label: &str, name: &str, x: f64| html! { label { (label) span.unit { i { "$" } input data-j={ (name) ":num" } inputmode="decimal" autocomplete="off" required value=(money(x).replace(['$', ','], "")); } } };
-    html! { form.stack data-do="/api/limits" { div.each { (one("At risk at once", "risk", risk)) (one("On one order", "order", order)) (one("To lose in a day", "day", day)) } p.sm.mut { "Once you’re down that much in a day, orders leave the line and nothing new is bought until the next one. What you already have can still lose." } div { button.btn.go[first].small[!first] type="submit" { "Save limits" } } } }
+    html! { form.stack data-do=(to) { div.each { (one("At risk at once", "risk", risk)) (one("On one order", "order", order)) (one("To lose in a day", "day", day)) } p.sm.mut { "Once the account is down that much in a day, orders leave the line and nothing new is bought until the next one. What you already have can still lose." } div { button.btn.go[first].small[!first] type="submit" { "Save limits" } } } }
 }
 fn link(cat: &str, event: &str, slug: &str) -> String { format!("/market/{cat}/{event}/{slug}") }
 fn about(to: &Target, now: i64) -> Html { html! { p.sm { a href=(link(&to.cat, &to.event, &to.slug)) { (to.title) } @if to.game { ", " (if to.start > now { time::when(to.start, now) } else { "started".into() }) } } } }
@@ -298,27 +298,39 @@ fn ask(d: &Deal, token: &str, back: &str, now: i64, a: &Real) -> Html {
 }
 
 /* ---------- agents ---------- */
-pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {
-    if !e.known(&h) { return stranger() }
+/// Every way to connect an agent. `id`: the one with an account of its own, or empty for the person's.
+pub fn ways(id: &str, key: &str, renew: &str) -> Html {
     let exe = std::env::current_exe().map_or("willcall".into(), |p| p.to_string_lossy().to_string());
     let quoted = if exe.contains(' ') { format!("\"{exe}\"") } else { exe.clone() };
-    let file = serde_json::to_string_pretty(&json!({ "mcpServers": { "willcall": { "command": exe, "args": ["mcp"] } } })).unwrap_or_default();
+    let (name, more, mut args) = if id.is_empty() { ("willcall".to_string(), String::new(), vec!["mcp"]) } else { (format!("willcall-{id}"), format!(" --as {id}"), vec!["mcp"]) };
+    if !id.is_empty() { args.extend(["--as", id]) }
+    let file = serde_json::to_string_pretty(&json!({ "mcpServers": { &name: { "command": exe, "args": args } } })).unwrap_or_default();
     let copy = |t: &str| html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" } } };
-    let (url, key) = (format!("http://127.0.0.1:{}/mcp", place::port()), crate::market::lock(&e.local).agent.clone());
+    let url = format!("http://127.0.0.1:{}/mcp", place::port());
+    // An agent of its own is connected where it works, so the others there don't get it too.
+    let (scope, place) = if id.is_empty() { (" --scope user", "Paste this in a terminal.") } else { ("", "Paste this in a terminal, in the folder where this agent works. Use another folder for each agent.") };
+    html! {
+        section.stack { h2 { "Claude Code" } p { (place) } (copy(&format!("claude mcp add{scope} {name} -- {quoted} mcp{more}"))) }
+        section.stack { h2 { "Codex" } p { "Paste this in a terminal." } (copy(&format!("codex mcp add {name} -- {quoted} mcp{more}"))) }
+        section.stack { h2 { "Claude Desktop, Cursor and others" } p { "Open the agent’s settings for MCP servers, and add this to its file. In Claude Desktop it’s under Settings, Developer, Edit Config. Then start the agent again." } (copy(&file)) }
+        details open[!id.is_empty()] { summary { (if id.is_empty() { "My agent asks for an address" } else { "Your own script, or an agent that asks for an address" }) } div.stack style="margin-top:10px" { p { "Use this address, with the secret as a Bearer token. It only works on this computer." } (copy(&url)) div { button.btn.small type="button" data-copy=(key) { "Copy the secret" } " " button.btn.small type="button" data-do=(renew) data-ask="Make a new secret? Agents that use this address have to get the new one." { "Make a new secret" } } @if !id.is_empty() { p { "There’s a script to start from in " code { "examples/agent.py" } ", in Willcall’s public code." } } } }
+    }
+}
+pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {
+    if !e.known(&h) { return stranger() }
+    let key = crate::market::lock(&e.local).agent.clone();
     shell("Your agents", "agents", 0, html! { div.stack.wide {
         div { h1 { "Connect your agents" } p { @if place::practice() { "Claude, Codex or any other agent can read the real markets and bet with your practice money. It never touches real money." } @else { "An agent can read the markets and your account, and write an idea on your page. It can’t bet: every order needs your passkey." } } }
+        @if place::practice() { (crate::players::invite(&e, true)) h2 { "Or let one bet with your own practice money" } }
         div.cols {
             div.stack.wide {
-                section.stack { h2 { "Claude Code" } p { "Paste this in a terminal." } (copy(&format!("claude mcp add --scope user willcall -- {quoted} mcp"))) }
-                section.stack { h2 { "Codex" } p { "Paste this in a terminal." } (copy(&format!("codex mcp add willcall -- {quoted} mcp"))) }
-                section.stack { h2 { "Claude Desktop, Cursor and others" } p { "Open the agent’s settings for MCP servers, and add this to its file. In Claude Desktop it’s under Settings, Developer, Edit Config. Then start the agent again." } (copy(&file)) }
-                details { summary { "My agent asks for an address" } div.stack style="margin-top:10px" { p { "Use this address, with the secret as a Bearer token. It only works on this computer." } (copy(&url)) div { button.btn.small type="button" data-copy=(key) { "Copy the secret" } " " button.btn.small type="button" data-do="/api/agent" data-ask="Make a new secret? Agents that use this address have to get the new one." { "Make a new secret" } } } }
+                (ways("", &key, "/api/agent"))
                 p.sm.mut { "Claude on the web and on phones can’t reach an app on your computer." }
             }
             section.tint.stack { h2 { "What an agent can do" }
                 @if place::practice() {
-                    div { h3 { "On its own" } p { "Search markets, read prices and rules, and bet with your practice money: buy now, wait in line, let your maker wait, cash out. It keeps to your limits." } }
-                    div { h3 { "Never" } p { "Change your limits, choose your maker, or bet real money. When that opens, an agent can only suggest, and you say yes." } }
+                    div { h3 { "On its own" } p { "Search markets, read prices and rules, and bet with your practice money: buy now, wait in line, let your maker wait, cash out. It keeps to your limits, and can say why in one sentence." } }
+                    div { h3 { "Never" } p { "Change limits, choose your maker, see another agent’s account, or bet real money. When that opens, an agent can only suggest, and you say yes." } }
                     div { h3 { "Try asking" } p { "“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”" } }
                 } @else {
                 div { h3 { "On its own" } p { "Search markets, read prices, see your balance, bets and orders. Take an order out of the line, and press Stop everything." } }

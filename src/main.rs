@@ -12,8 +12,11 @@ mod orders;
 mod pages;
 mod passkey;
 mod place;
+mod players;
 mod polymarket;
 mod practice;
+mod results;
+mod scores;
 mod states;
 mod time;
 mod vault;
@@ -61,10 +64,10 @@ async fn ended() {
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |x: &str| args.iter().any(|a| a == x);
-    if has("mcp") { return agents::stdio().await }
+    if has("mcp") { return agents::stdio(args.iter().position(|a| a == "--as").map(|i| args.get(i + 1).cloned().unwrap_or_default())).await }
     if args.first().is_some_and(|a| a == "try-maker") { std::process::exit(lab::run(&args[1..]).await) }
     if has("--version") { return println!("willcall {}", env!("CARGO_PKG_VERSION")) }
-    if args.iter().any(|a| !["--quiet", "--practice", "--browser"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --browser   open it in a tab of your browser\nwillcall --quiet     start it without opening anything\nwillcall mcp         connect an agent, over stdin and stdout\nwillcall try-maker   try a maker on made-up games", if place::OPEN { "" } else { ", which is all this version has" }) }
+    if args.iter().any(|a| !["--quiet", "--practice", "--browser"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --browser   open it in a tab of your browser\nwillcall --quiet     start it without opening anything\nwillcall mcp         connect an agent, over stdin and stdout\n             --as name: the one with an account of its own by that name\nwillcall try-maker   try a maker on made-up games", if place::OPEN { "" } else { ", which is all this version has" }) }
     let (quiet, show) = (has("--quiet"), |url: &str| window::show(url, has("--browser")));
     // Our address is also what keeps two copies from working on one account.
     let l = match tokio::net::TcpListener::bind(("127.0.0.1", place::port())).await {
@@ -74,7 +77,7 @@ async fn main() {
     let e = match Office::open() { Ok(e) => e, Err(x) => { eprintln!("Willcall couldn’t read its own files, and left them as they are. {x}"); std::process::exit(1) } };
     e.start();
     let app = Router::new().route("/", get(pages::home)).route("/open", get(pages::open)).route("/markets", get(pages::markets)).route("/market/{cat}/{event}/{slug}", get(pages::market)).route("/confirm/{token}", get(pages::confirm)).route("/agents", get(pages::connect)).route("/makers", get(pages::makers)).route("/ui/{file}", get(pages::file))
-        .route("/mcp", post(agents::serve)).route("/launch", post(launch)).merge(office::routes()).layer(middleware::from_fn(guard)).with_state(e.clone());
+        .route("/mcp", post(agents::serve)).route("/launch", post(launch)).merge(office::routes()).merge(scores::routes()).layer(middleware::from_fn(guard)).with_state(e.clone());
     let url = way_in(&e);
     if quiet { println!("Willcall is open on port {}.", place::port()) } else { show(&url) }
     let w = e.clone();
