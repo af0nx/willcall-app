@@ -82,6 +82,9 @@ impl Till {
         let o = &mut self.spots[k];
         let Life::Until(ends) = o.send.life else { return };
         if !o.waits() { return }
+        // The clock went back. What was written with the other one says nothing about now.
+        if o.since > c.now { o.since = c.now }
+        if o.at > c.now { o.at = 0 }
         if c.now >= ends { o.state = Where::Over; return }
         // Prices come as copies, up to half a minute old. One from before we got in line says nothing about us, and we start counting trades at the first one after.
         if !v.open || (!o.seen && v.at <= o.since) { return }
@@ -150,8 +153,11 @@ impl Practice {
     pub fn cancel(&self, id: &str) -> Said<()> { self.change(|t| t.cancel(id)) }
     pub async fn whole(&self) -> Said<Whole> {
         let l: Vec<String> = lock(&self.till).held.iter().map(|h| h.slug.clone()).collect();
-        for slug in l {
-            if let Some((v, true)) = self.m.worth(&slug).await { self.change(|t| t.settle(&slug, v))? }
+        // All at once, so an account with bets everywhere doesn't stand still while they come one by one.
+        let mut set = tokio::task::JoinSet::new();
+        for slug in l { let m = self.m.clone(); set.spawn(async move { let w = m.worth(&slug).await; (slug, w) }); }
+        for (slug, w) in set.join_all().await {
+            if let Some((v, true)) = w { self.change(|t| t.settle(&slug, v))? }
         }
         Ok(lock(&self.till).whole())
     }
@@ -265,6 +271,25 @@ mod tests {
         let mut t = Till::new();
         t.put(&send("a", true, 100.0, 0.39, true), 0.0695, &View { at: at(0.0).now, ..view() }, at(20.0));
         assert_eq!(see(&mut t, 30.0, 31.0, View { sell: vec![(0.38, 60.0)], ..view() }).0, 60.0);
+    }
+    /// Thousands of small orders of every kind: every cent that left is in a share or a fee, and nobody gets richer by rounding.
+    #[test]
+    fn no_money_comes_from_nowhere() {
+        for seed in 1..40 {
+            let (mut d, mut t) = (crate::results::Dice::new(seed), Till::new());
+            for i in 0..300 {
+                let (n, wait, buy) = ((d.roll() * 300.0).floor() / 100.0 + 0.01, d.roll() < 0.3, d.roll() < 0.6);
+                let v = View { at: at(i as f64).now, traded: 1000.0 + 400.0 * i as f64, last: Some(0.39), ..view() };
+                let s = send(&i.to_string(), buy, if buy { n } else { n.min(t.has("m", true)) }, if wait { 0.39 } else if buy { 0.41 } else { 0.38 }, buy && wait);
+                if s.shares > EPS { t.put(&s, 0.0695, &v, at(i as f64)); }
+                if d.roll() < 0.2 && let Some(id) = t.spots.first().map(|o| o.id.clone()) { t.cancel(&id) }
+                t.look_all(&v, at(i as f64));
+                assert!(t.cash > -0.011 && t.tied() <= t.cash + 0.011 && t.has("m", true) > -EPS);
+            }
+            assert!(t.spots.iter().all(|o| o.filled <= o.send.shares + EPS && o.fee >= 0.0));
+            // Nobody buys under 39¢ or sells over it here, so at that price there is never more than there was.
+            assert!(t.cash + 0.39 * t.has("m", true) <= START + 1e-6, "{seed}: {}", t.cash);
+        }
     }
     /// This file may read prices and nothing else.
     #[test]

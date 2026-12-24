@@ -313,6 +313,19 @@ impl Real {
         true
     }
 
+    /// The clock went back, because it was wrong before. Nothing of ours is ever planned more than a minute ahead, so what's further away would wait for hours, or for years.
+    pub fn rewind(&mut self, c: Clock) {
+        let far = c.after(PRESS) + 60_000;
+        for o in self.orders.iter_mut().filter(|o| o.end.is_none()) {
+            if o.next > far { o.next = c.now }
+            if o.fresh > far { o.fresh = c.now }
+            if o.out > far { o.out = 0 }
+            if let Some(p) = &mut o.part && p.last > far { p.last = c.now }
+        }
+        if self.at > far { self.at = 0 }
+        if self.due > far && self.due != i64::MAX { self.due = c.now }
+    }
+
     /* ---------- what to do now ---------- */
     /// `watched`: is someone looking at the page?
     pub fn next(&mut self, c: Clock, watched: bool) -> Option<Todo> {
@@ -719,6 +732,22 @@ mod tests {
         fn new(seed: u64) -> Rng { Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x2545_F491_4F6C_DD1D) }
         fn next(&mut self) -> f64 { self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15); let mut z = self.0; z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9); z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB); ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64 }
         fn below(&mut self, n: usize) -> usize { ((self.next() * n as f64) as usize).min(n - 1) }
+    }
+    #[test]
+    fn a_clock_that_goes_back_stops_nothing() {
+        let mut a = ready();
+        a.add(Order::buy("abc".into(), to("s", true), How::Line, 20.0, Some(0.39), 0, &view(0.39, 0.40), at(3600.0)).unwrap(), at(3600.0)).unwrap();
+        (a.orders[0].next, a.at, a.due) = (at(3605.0).now, at(3600.0).now, i64::MAX);
+        // An hour back: nobody would look at it for an hour.
+        assert!(!a.due(at(0.0), true));
+        a.rewind(at(0.0));
+        assert!(a.due(at(0.0), false) && a.at == 0 && a.next(at(0.0), true).is_some());
+        // What was pressed before doesn't count for an hour more, and a moment ahead is nothing strange.
+        assert!(!a.orders.iter().any(|o| o.end.is_none() && o.fresh > at(0.0).now));
+        let mut b = ready();
+        (b.due, b.at) = (at(50.0).now, at(1.0).now);
+        b.rewind(at(0.0));
+        assert_eq!((b.due, b.at), (at(50.0).now, at(1.0).now));
     }
     #[test]
     fn sent_again_after_a_restart_it_keeps_its_name() {
