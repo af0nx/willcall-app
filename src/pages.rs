@@ -26,7 +26,7 @@ pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
             div #say role="status" aria-live="polite" {}
             @if play { div #told role="status" {} }
             main #main data-live=[(live > 0).then_some(live)] { (body) }
-            footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
+            footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time. Version " (env!("CARGO_PKG_VERSION")) "." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
             dialog #ask aria-labelledby="askt" { form.stack method="dialog" { p #askt.mid {} div.row { button.btn.go value="yes" { "Yes" } button.btn value="no" { "Go back" } } } }
         }
     } }.into_string()).into_response()
@@ -38,10 +38,10 @@ pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en"
 
 #[derive(Deserialize)]
 pub struct Ticket { t: String }
-pub async fn open(State(e): State<App>, Query(q): Query<Ticket>) -> Response {
-    let Some(s) = e.admit(&q.t) else { return stranger() };
+pub async fn open(State(e): State<App>, h: HeaderMap, Query(q): Query<Ticket>) -> Response {
+    let Some(s) = e.admit(&q.t, &h) else { return stranger() };
     let mut r = Redirect::to("/").into_response();
-    if let Ok(c) = HeaderValue::from_str(&format!("willcall={s}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")) { r.headers_mut().append(header::SET_COOKIE, c); }
+    if let Some(s) = s && let Ok(c) = HeaderValue::from_str(&format!("willcall={s}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")) { r.headers_mut().append(header::SET_COOKIE, c); }
     r
 }
 

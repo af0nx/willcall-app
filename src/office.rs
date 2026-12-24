@@ -21,8 +21,10 @@ fn note(what: impl std::fmt::Display) { eprintln!("{}: {what}", time::clock(time
 pub fn write(name: &str, b: &[u8]) -> std::io::Result<()> {
     let dir = place::folder();
     let (tmp, end) = (dir.join(format!("{name}.tmp")), dir.join(name));
+    // One left behind could be a link to somewhere else, or a file that others can read.
+    let _ = std::fs::remove_file(&tmp);
     let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    o.write(true).create_new(true);
     #[cfg(unix)]
     { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
     let mut f = o.open(&tmp)?;
@@ -39,6 +41,8 @@ pub fn read<T: serde::de::DeserializeOwned>(name: &str) -> Result<Option<T>, Str
     let p: PathBuf = place::folder().join(name);
     match std::fs::read(&p) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), Err(e) => Err(format!("{}: {e}", p.display())), Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| format!("{}: {e}", p.display())) }
 }
+
+pub const LATER: &str = "a newer Willcall wrote this file, and this one would lose part of it. Open the newer one.";
 
 /// Who may open the page, and with which passkeys.
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -68,7 +72,7 @@ pub struct Office {
     pub who: Mutex<String>, /* this minute, and questions in it */ asks: Mutex<(i64, u32)>, /* what chance would have paid, for so many finished bets */ pub dice: Mutex<((usize, i64), Arc<(Vec<f64>, Beat)>)>,
     /// The key, once it's out of the password store, for as long as the app is open.
     us: tokio::sync::Mutex<Option<Arc<House>>>,
-    deals: Mutex<HashMap<String, Deal>>, ideas: Mutex<Vec<Idea>>, pub doors: Mutex<Doors>, pub local: Mutex<Local>, /* one-time ways in, until when */ tickets: Mutex<HashMap<String, i64>>, pub bye: tokio::sync::Notify,
+    deals: Mutex<HashMap<String, Deal>>, ideas: Mutex<Vec<Idea>>, pub doors: Mutex<Doors>, pub local: Mutex<Local>, /* one-time ways in, until when, and who came in with each */ tickets: Mutex<HashMap<String, (i64, Option<String>)>>, /* what the next program that wants a way in has to sign */ pub word: Mutex<String>, /* questions of an agent that are being answered */ pub turns: tokio::sync::Semaphore, pub bye: tokio::sync::Notify,
 }
 pub type App = Arc<Office>;
 type St = State<App>;
@@ -93,11 +97,13 @@ impl Office {
         let practice = if play { Some(Arc::new(House::Practice(Practice::open(m.clone(), folder)?))) } else { None };
         let c = Clock { now: time::now(), pace: m.pace };
         let mut acc = read(&format!("{folder}{}", file(play)))?.unwrap_or_else(|| if play { Real::practice(START, c) } else { Real::new(String::new()) });
+        // Written by a later version, with things in it that we'd throw away.
+        if acc.history.v > 1 { return Err(format!("{}: {LATER}", place::folder().join(format!("{folder}{}", file(play))).display())) }
         // The file doesn't get to say which money it is.
         acc.practice = play;
         if play { acc.mend(START, c) }
         acc.moved(None, c);
-        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), notes: Default::default(), alerts: Default::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), bye: Default::default() }))
+        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), notes: Default::default(), alerts: Default::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), word: Mutex::new(secret()), turns: tokio::sync::Semaphore::new(4), bye: Default::default() }))
     }
     /// An account with practice money for one agent. It's never anything else, whatever the person's own is.
     pub fn seat(&self, name: &str, folder: &str, key: String) -> Result<App, String> { Office::desk(self.m.clone(), true, Local { launch: secret(), agent: key }, self.maker.clone(), name, folder) }
@@ -137,20 +143,34 @@ impl Office {
     pub fn deal(&self, t: &str) -> Option<Deal> { lock(&self.deals).get(t).cloned() }
 
     /* ---------- the way in ---------- */
-    pub fn ticket(&self) -> String { let (t, now) = (secret(), time::now()); let mut l = lock(&self.tickets); l.retain(|_, x| *x > now); l.insert(t.clone(), now + 120_000); t }
-    /// Let this browser in, once, and give it a secret of its own.
-    pub fn admit(&self, t: &str) -> Option<String> {
-        lock(&self.tickets).remove(t).filter(|x| *x > time::now())?;
-        let s = secret();
+    pub fn ticket(&self) -> String { let (t, now) = (secret(), time::now()); let mut l = lock(&self.tickets); l.retain(|_, x| x.0 > now); l.insert(t.clone(), (now + 120_000, None)); t }
+    /// Let this browser in, once, and give it a secret of its own. Some(None): it was in already.
+    /// The way in was on a command line, where others on this computer can read it. If two come with the same one we can't say who's the thief, so nobody stays in.
+    pub fn admit(&self, t: &str, h: &HeaderMap) -> Option<Option<String>> {
+        let (now, me, mut l) = (time::now(), self.who(h), lock(&self.tickets));
+        // After the clock went back, one from before could be good for hours.
+        let first = l.get(t).filter(|x| x.0 > now && x.0 <= now + 120_000)?.1.clone();
         let mut d = lock(&self.doors);
+        if let Some(first) = first {
+            if me.as_ref() == Some(&first) { return Some(None) }
+            l.remove(t);
+            d.open.retain(|x| *x != first);
+            let _ = self.keep_doors(&d);
+            return me.map(|_| None)
+        }
+        if me.is_some() { l.remove(t); return Some(None) }
+        let s = secret();
+        l.insert(t.into(), (now + 120_000, Some(mark(&s))));
         if d.open.len() >= 10 { d.open.remove(0); }
         d.open.push(mark(&s));
         let _ = self.keep_doors(&d);
-        Some(s)
+        Some(Some(s))
     }
-    pub fn known(&self, h: &HeaderMap) -> bool {
+    pub fn known(&self, h: &HeaderMap) -> bool { self.who(h).is_some() }
+    /// The fingerprint of this browser, if it was let in.
+    fn who(&self, h: &HeaderMap) -> Option<String> {
         let s = h.get_all(header::COOKIE).iter().filter_map(|c| c.to_str().ok()).flat_map(|c| c.split(';')).find_map(|c| c.trim().strip_prefix("willcall="));
-        s.is_some_and(|s| lock(&self.doors).open.contains(&mark(s)))
+        s.map(mark).filter(|m| lock(&self.doors).open.contains(m))
     }
 
     /* ---------- what agents can do ---------- */
@@ -307,6 +327,7 @@ impl Office {
         tokio::spawn(async move { while !e.gone.load(Relaxed) {
             if e.owed.load(Relaxed) { e.save(); }
             let c = e.clock();
+            lock(&e.acc).rewind(c);
             if lock(&e.acc).due(c, e.watched(c)) { let w = e.clone(); tokio::spawn(async move { if let Ok(_one) = w.run.try_lock() { w.work().await } }); }
             tokio::time::sleep(e.m.secs(1.0)).await;
         } });
@@ -458,7 +479,7 @@ async fn offer(e: &App, mut o: Order, from: Option<String>) -> Out<String> {
     l.insert(token.clone(), Deal { order: o, until: e.clock().after(60.0), used: false, why: None, from });
     Ok(token)
 }
-fn ready(d: &Deal) -> Out<()> { if d.used { Err(no("You already confirmed this one, and it only goes once.")) } else if time::now() > d.until { Err(no("The minute is up, so nothing was sent. Start again to see the price as it is now.")) } else { Ok(()) } }
+fn ready(d: &Deal) -> Out<()> { if d.used { Err(no("You already confirmed this one, and it only goes once.")) } else if !(0..=60_000).contains(&(d.until - time::now())) { Err(no("The minute is up, so nothing was sent. Start again to see the price as it is now.")) } else { Ok(()) } }
 fn gone() -> Fail { no("This confirmation isn’t good anymore, so nothing was sent. Start again.") }
 async fn yes(State(e): St, _: Press, h: HeaderMap, Path(t): Path<String>) -> Out {
     ready(&e.deal(&t).ok_or_else(gone)?)?;
