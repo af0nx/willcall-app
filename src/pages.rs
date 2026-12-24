@@ -1,5 +1,5 @@
 //! The pages, drawn here and opened in the customer's own browser. Every bet says in words if the money is real or made up.
-use crate::{agents, makers, market::{CATS, Event, Line, View, cat}, office::{App, Deal, Idea, What}, orders::{Bet, How, Limits, Note, Order, Real, Target, cents, count, money}, place::{self, NAME}, practice::START, states, time};
+use crate::{agents, makers, market::{CATS, Event, Line, View, cat}, office::{App, Deal, Idea, What}, orders::{Bet, How, Limits, Note, Order, Real, Target, cents, count, money}, place::{self, NAME}, practice::START, states, time, welcome};
 use axum::{extract::{Path, Query, State}, http::{HeaderMap, HeaderValue, StatusCode, header}, response::{Html as Web, IntoResponse, Redirect, Response}};
 use maud::{DOCTYPE, Html, html};
 use serde::Deserialize;
@@ -25,7 +25,7 @@ pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
             header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu.into_iter().filter(|x| play || x.1 != "scores") { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } }
             div #say role="status" aria-live="polite" {}
             main #main data-live=[(live > 0).then_some(live)] { (body) }
-            footer { span { "This page is on your computer. Prices come from Polymarket US." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
+            footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
             dialog #ask aria-labelledby="askt" { form.stack method="dialog" { p #askt.mid {} div.row { button.btn.go value="yes" { "Yes" } button.btn value="no" { "Go back" } } } }
         }
     } }.into_string()).into_response()
@@ -33,7 +33,7 @@ pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
 fn tag() -> Html { let play = place::practice(); html! { span.cash.play[play] { (if play { "Practice money" } else { "Real money" }) } } }
 pub fn oops(title: &str, text: &str) -> Response { shell(title, "", 0, html! { div.stack { h1 { (title) } p { (text) } div.row { a.btn.go href="/markets" { "See the markets" } } } }) }
 /// Someone who didn't come from the icon.
-pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
+pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, even if it’s already open, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
 
 #[derive(Deserialize)]
 pub struct Ticket { t: String }
@@ -48,18 +48,19 @@ pub async fn open(State(e): State<App>, Query(q): Query<Ticket>) -> Response {
 pub async fn home(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
     let (a, now, keys) = (e.watch(), time::now(), crate::market::lock(&e.doors).passkeys.len());
-    if a.practice { return shell("Practice", "home", 5, account(&a, &e.ideas(), now)) }
+    if a.practice {
+        let new = a.orders.is_empty() && a.bets.is_empty() && a.history.n == 0;
+        let games = if a.on && a.bets.is_empty() && a.active().next().is_none() { welcome::games(&e, &a, new, now).await } else { html! {} };
+        let (title, news) = welcome::back(&e, &a, now);
+        // Just opened, with bets from before: how they ended is on its way.
+        let old = !a.bets.is_empty() && a.fails == 0 && now - a.at > 90_000;
+        return shell("Practice", "home", if old { 1 } else { 5 }, account(&a, &e.ideas(), now, &title, html! { (welcome::trouble(&e)) @if old { p.note { "Looking at how your bets are doing. This was " (time::span(now - a.at)) " ago." } } (news) }, games))
+    }
     if a.key.is_empty() { return shell("Real money", "home", 0, begin(&a, keys)) }
-    shell("Real money", "home", 5, account(&a, &e.ideas(), now))
+    shell("Real money", "home", 5, account(&a, &e.ideas(), now, "Real money", welcome::trouble(&e), html! {}))
 }
-/// For someone who has never bet here.
-fn first() -> Html { html! { section.stack { h2 { "Three things to try" } ol.three.across {
-    li { div.stack.tight { h3.mid { "Bet on a game" } p { "Open a market, choose “Wait in line” and see if your price comes. Waiting has no fee, but your turn may not come." } div { a.btn.go href="/markets" { "See the markets" } } } }
-    li { div.stack.tight { h3.mid { "Let your agents compete" } p { "Give Claude, Codex or your own script $10,000 each, and see who does best. Or let one bet with your practice money." } div { a.btn href="/agents" { "Connect an agent" } } } }
-    li { div.stack.tight { h3.mid { "Bring your own maker" } p { "A maker moves your order while the market moves. One comes with the app, and yours can be twenty lines of code." } div { a.btn href="/makers" { "See how" } } } }
-} } } }
 fn soon() -> Html { html! { section.stack { h2 { "Real money" } p { "It isn’t open yet. It opens once Polymarket US agrees and someone from outside has checked this app." }
-    details { summary { "How it will work" } ul.steps style="margin-top:10px; list-style: disc" {
+    details { summary { "How it will work" } ul.steps.dots style="margin-top:10px" {
         li { "Your key stays in this computer’s own password store. It’s never sent to us." }
         li { "You set the most at risk, the most on one order, and when to stop for the day." }
         li { "Every order needs your face, finger or screen lock. Agents can suggest a bet, and only you can place it." }
@@ -110,27 +111,29 @@ fn status(a: &Real) -> String {
 }
 pub fn stamp(at: i64, now: i64) -> String { if time::et(at).n == time::et(now).n { time::clock(at) } else { format!("{}, {}", time::date(at), time::clock(at)) } }
 pub fn gain(x: f64) -> Html { html! { span.up[x > 0.004].down[x < -0.004] { (if x > 0.004 { "+" } else { "" }) (money(x)) } } }
-fn account(a: &Real, ideas: &[Idea], now: i64) -> Html {
+/// `top`: what they have to know before anything else. `games`: a next bet, for someone who has none.
+fn account(a: &Real, ideas: &[Idea], now: i64, title: &str, top: Html, games: Html) -> Html {
     let (risk, line) = (a.risk(), a.active().collect::<Vec<_>>());
     let entry = |n: &Note| html! { li { span.mut.sm { (stamp(n.at, now)) } span { (n.text) } } };
+    let new = a.practice && a.orders.is_empty() && a.bets.is_empty() && a.history.n == 0;
     html! { div.stack.wide {
-        div.till-top { div { h1 { (if a.practice { "Practice" } else { "Real money" }) } p { (status(a)) } }
-            @if a.on || line.iter().any(|o| o.buy) { button.btn.stop type="button" data-do="/api/stop" { "Stop everything" } }
+        div.till-top { div { h1 { (title) } p { (status(a)) } }
+            @if new && a.on {} @else if a.on || line.iter().any(|o| o.buy) { button.btn.stop type="button" data-do="/api/stop" { "Stop everything" } }
             @else if a.limits.is_some() && !a.bad && !a.bye { button.btn.go type="button" data-do="/api/on" { (if a.practice { "Turn betting on" } else { "Turn real money on" }) } } }
+        (top)
         @if a.bad && !a.bye { section.stack { h2 { "Connect a new key" } (paste("Connect this key")) } }
         @if !ideas.is_empty() { section.stack { div { h2 { "Ideas from your agents" } p.mut { "Nothing here has been bought or sold. The words in quotes are the agent’s, not ours." } } @for i in ideas { (idea(i, now)) } } }
         @if a.limits.is_none() { section.stack { div { h2 { "Set your limits first" } p { "They’re checked right before every order. Start low. You can change them later." } } (limits(a, true, "/api/limits")) } }
         @else {
             div.stack {
-                dl.facts { @if let Some(w) = a.worth().filter(|_| a.practice) { div { dt { "in all" @if (w - START).abs() > 0.004 { (if w > START { ", up " } else { ", down " }) (money((w - START).abs())) } } dd { (money(w)) } } } div { dt { (if a.practice { "free to bet" } else { "free at Polymarket" }) } dd { (money(a.seen.as_ref().map_or(0.0, |w| w.cash))) } } div { dt { "at risk, in bets and orders" } dd { (money(risk)) } } div { dt { "today" @if let Some(l) = a.limits { ", and we stop at " span.nb { "−" (money(l.day)) } } } dd { (gain(a.day.won)) } } }
+                dl.facts { @if let Some(w) = a.worth().filter(|_| a.practice) { div { dt { "in all" @if (w - START).abs() > 0.004 { (if w > START { ", up " } else { ", down " }) (money((w - START).abs())) } } dd { (money(w)) } } } div { dt { (if a.practice { "free to bet" } else { "free at Polymarket" }) } dd { (money(a.seen.as_ref().map_or(0.0, |w| w.cash))) } } div { dt { "at risk, in bets and orders" } dd { (money(risk)) } } div { dt { "today" @if let Some(l) = a.limits { ". Betting stops at " span.nb { "−" (money(l.day)) } } } dd { (gain(a.day.won)) } } }
                 @if a.practice { p { a href="/results" { "Your results" } " · " a href="/scores" { "Scoreboard" } } @if a.fails > 0 { p.sm.mut { "We can’t reach Polymarket’s prices, so this is how things were at " (time::clock(a.at)) "." } } } @else { p.sm.mut { @if a.fails > 0 { "Polymarket hasn’t answered since " (time::clock(a.at)) ", so this is how things were then. Orders in line stay in line." } @else { "As Polymarket showed it at " (time::clock(a.at)) "." } } }
             }
-            @let new = a.practice && a.orders.is_empty() && a.bets.is_empty();
-            @if new { (first()) }
+            (games)
             div.cols.new[new && a.log.is_empty()] {
                 div.stack.wide {
                     @if !line.is_empty() { section.stack { h2 { "Orders" } @for o in &line { (order(o, now)) } } }
-                    @if !new { section.stack { h2 { "Bets" } @for b in &a.bets { (bet(b, a.price(&b.to.slug, b.to.long), line.iter().any(|o| o.to.slug == b.to.slug), now)) } @if a.bets.is_empty() { p { "No bets yet. " @if a.on { a href="/markets" { "Pick a market" } "." } } } } }
+                    @if !new && !(a.practice && a.on && a.bets.is_empty() && line.is_empty()) { section.stack { h2 { "Bets" } @for b in &a.bets { (bet(b, a.price(&b.to.slug, b.to.long), line.iter().any(|o| o.to.slug == b.to.slug), now)) } @if a.bets.is_empty() { p { "No open bets. " @if a.on { a href="/markets" { "Pick a market" } "." } } } } }
                     @if !a.theirs.is_empty() { section.stack { div { h2 { "Bought somewhere else" } p.mut { "These are in your Polymarket account too. We only show them. They don’t count in your limits, and we never sell them." } } ul.list { @for x in &a.theirs { li.split { span { b { (x.pick) } @if x.title != x.pick { span.mut.sm { " " (x.title) } } } span.nb { (count(x.shares)) " shares" @if let Some(p) = a.price(&x.slug, x.long) { span.mut { " at " (cents(p)) } } } } } } } }
                     @if a.waited.asked > 0.0 { (waited(a)) }
                     @if !a.log.is_empty() { section.stack { h2 { "What happened" } ul.list.log { @for n in a.log.iter().take(12) { (entry(n)) } } @if a.log.len() > 12 { details { summary { "Older" } ul.list.log { @for n in a.log.iter().skip(12) { (entry(n)) } } } } } }
@@ -138,8 +141,8 @@ fn account(a: &Real, ideas: &[Idea], now: i64) -> Html {
                 div.stack.wide {
                     section.stack { h2 { "Your limits" } (limits(a, false, "/api/limits")) }
                     @if !a.practice { section.stack { h2 { "Where you are" } (places(&a.state)) @if let Some(b) = states::BLOCKS.iter().find(|b| b.state == a.state) { p.note.down { (b.why) } } } }
-                    section.stack { h2 { "What it costs" } p { "Buying right away has Polymarket’s fee. It’s highest at 50¢, where 100 shares pay $1.74. Waiting in line has no fee, and " (NAME) " adds nothing." } }
-                    @if a.practice { (rules()) (soon()) } @else {
+                    section.stack { h2 { "What it costs" } p { "Buying right away has Polymarket’s fee. It’s highest at 50¢, where 100 shares pay $1.74. Waiting in line has no fee, and " (NAME) " adds nothing." } p.sm.mut { "Right after you buy, a bet is worth a little less than it cost. That’s the fee, and buyers always offer less than sellers ask." } }
+                    @if a.practice { (rules()) (here()) (soon()) } @else {
                     section.stack { h2 { "When you close Willcall" } p { "Orders in line stay at Polymarket until they fill, the game starts, or you take them out in the Polymarket app. Your limit for the day is only watched while Willcall is open." } }
                     section.stack { h2 { "Your key" } p { "It’s in this computer’s password store." } @if !a.bye { div { button.btn.small type="button" data-do="/api/disconnect" data-ask="Disconnect your Polymarket account? We take our orders out of the line and delete your key. Your bets stay in your account there." { "Disconnect" } } } }
                     }
@@ -160,11 +163,19 @@ fn waited(a: &Real) -> Html {
 fn rules() -> Html { html! {
     section.stack { h2 { "How practice works" }
         p { "Buying takes what’s really for sale, at the real price, with the real fee." }
-        p { "An order in line starts behind everyone who’s already there. It fills when the shares before it have traded, or when the price goes through yours. If we can’t tell, it doesn’t fill." }
-        p.sm.mut { "Real orders move the market and these don’t, so big ones look better here than they’d be. While Willcall is closed, nobody watches your place in line." }
+        p { "An order in line starts behind everyone who’s already there. It fills when the shares before it have been sold, or when the price goes through yours. When we can’t tell who sold to whom, half counts." }
+        h3 { "Where it looks better than it’d be" }
+        ul.steps.dots { li { "Your bets don’t move the price. Real ones do, and big ones more." } li { "Nobody reacts to you. With real money, others see your order and can step in front of it." } li { "Who wins a game has a price that’s seconds old. Spreads, totals and everything else can be half a minute old." } }
+        p.sm.mut { "One thing looks worse: while Willcall is closed, nobody keeps your place in line." }
         div { button.btn.small type="button" data-do="/api/practice/reset" data-ask={ "Start over with " (money(START)) "? Your practice bets, orders and history are deleted." } { "Start over" } }
     }
 } }
+/// What the program does to their computer, for whoever wonders.
+fn here() -> Html { html! { section.stack { h2 { "What it does on your computer" }
+    p { "It asks Polymarket for public prices, and sends nothing about you or your bets to them or to us. Only this computer can open this page." }
+    p { "Closing the window leaves Willcall running, so your orders keep their place in line. “Quit Willcall” at the bottom closes it." }
+    p.sm.mut { "Your practice account is in " span.path { (place::folder().display()) } ". Delete that folder and the program, and nothing is left." }
+} } }
 pub fn limits(a: &Real, first: bool, to: &str) -> Html {
     let l = a.limits.unwrap_or_default();
     let Limits { risk, order, day } = l;
@@ -183,6 +194,7 @@ fn idea(i: &Idea, now: i64) -> Html {
 fn bet(b: &Bet, price: Option<f64>, busy: bool, now: i64) -> Html {
     html! { article.box.stack { div.split { div { b.mid { (b.to.pick) } (about(&b.to, now)) } (tag()) }
         dl.sum { div { dt { "Shares" } dd { (count(b.shares)) } } div { dt { "Paid, fee included" } dd { (money(b.cost)) } } div { dt { "If it wins" } dd { (money(b.shares)) } } @if let Some(p) = price { @let v = b.shares * (p - b.to.rate * p * (1.0 - p)); div { dt { "Sells now for about" } dd { (money(v)) } } } }
+        @if b.to.game && b.to.start <= now { p.sm.mut { "The game has started. How it ended shows here a few minutes after Polymarket settles it." } }
         @if busy { p.sm { "An order here isn’t finished yet." } } @else { div { button.btn.small type="button" data-do="/api/sell" data-body=(json!({ "slug": b.to.slug, "long": b.to.long })) { "Cash out" } } } } }
 }
 fn order(o: &Order, now: i64) -> Html {
@@ -203,28 +215,34 @@ fn order(o: &Order, now: i64) -> Html {
 pub struct Look { #[serde(default)] q: String, #[serde(default)] cat: String }
 pub async fn markets(State(e): State<App>, h: HeaderMap, Query(q): Query<Look>) -> Response {
     if !e.known(&h) { return stranger() }
-    let (l, now) = (agents::search(&e, &q.q, &q.cat).await, time::now());
+    let (x, words, only) = (e.clone(), q.q.clone(), q.cat.clone());
+    let (l, now) = (welcome::patient(async move { agents::search(&x, &words, &only).await }).await, time::now());
     let p = |x: Option<f64>| x.map_or("–".into(), cents);
-    shell("Markets", "markets", 0, html! { div.stack.wide {
+    shell("Markets", "markets", if matches!(l, Some(Ok(_))) { 0 } else { 3 }, html! { div.stack.wide {
+        (welcome::trouble(&e))
         div { h1 { @if let Some(c) = cat(&q.cat) { (c.name) } @else if q.q.is_empty() { "The next 24 hours" } @else { "Markets" } } }
         form.row method="get" action="/markets" { label.grow { span.sr { "Search" } input type="search" name="q" value=(q.q) placeholder="Team, city or topic"; } button.btn { "Search" } }
         div.tabs { a href="/markets" aria-current=[(q.cat.is_empty() && q.q.is_empty()).then_some("true")] { "Games soon" } @for c in &CATS { a href={ "/markets?cat=" (c.id) } aria-current=[(c.id == q.cat).then_some("true")] { (c.name) } } }
         @match &l {
-            Err(x) => p { (x) },
-            Ok(l) if l.is_empty() => p { "Nothing matches. Try fewer words." },
-            Ok(l) => ul.list { @for ev in l.iter().take(80) { li.stack.tight { div.split { b { (ev.title) } span.mut.sm.nb { @if ev.game { (if ev.start > now { time::when(ev.start, now) } else { "Playing now".into() }) } } }
+            None => p.note { (welcome::SLOW) },
+            Some(Err(_)) => p.note { (welcome::AWAY) },
+            Some(Ok(l)) if l.is_empty() => p { @if !q.q.is_empty() { "Nothing matches “" (q.q) "”. Try one word, like a team or a city." } @else if q.cat.is_empty() { "No games start in the next 24 hours. Pick a sport to see later ones, or try politics, weather or crypto." } @else { "Nothing is listed here right now." } },
+            Some(Ok(l)) => ul.list { @for ev in l.iter().take(80) { li.stack.tight { div.split { b { (ev.title) } span.mut.sm.nb { @if ev.game { (if ev.start > now { time::when(ev.start, now) } else { "Playing now".into() }) } } }
                 @for x in ev.lines.iter().take(if ev.game { 1 } else { 6 }) { a.pick href=(link(ev.cat, &ev.id, &x.slug)) { @if !ev.game && ev.lines.len() > 1 { span.grow { (x.name) } } span { (x.long.name) " " b { (p(x.ask)) } } span { (x.short.name) " " b { (p(x.bid.map(|b| 1.0 - b))) } } } } } } }
         }
     } })
 }
 pub async fn market(State(e): State<App>, h: HeaderMap, Path((c, ev, slug)): Path<(String, String, String)>) -> Response {
     if !e.known(&h) { return stranger() }
-    let (ev, l) = match e.target(&c, &ev, &slug).await { Ok(_) => match e.m.full(&c, &ev).await { Ok(full) => { let l = full.lines.iter().find(|l| l.slug == slug).cloned(); match l { Some(l) => (full, l), None => return oops("This market isn’t listed anymore", "It may be over.") } } Err(x) => return oops("Not right now", &x) }, Err(x) => return oops("Not right now", &x) };
+    let (x, c2, ev2, slug2) = (e.clone(), c.clone(), ev.clone(), slug.clone());
+    // Everything this page needs, asked for once. What's slow goes on by itself, and is there when the page loads again.
+    if welcome::patient(async move { let _ = tokio::join!(x.m.full(&c2, &ev2), x.m.now(&slug2, 3.0)); }).await.is_none() { return welcome::waiting("One moment", welcome::SLOW) }
+    let (ev, l) = match e.target(&c, &ev, &slug).await { Ok(_) => match e.m.full(&c, &ev).await { Ok(full) => { let l = full.lines.iter().find(|l| l.slug == slug).cloned(); match l { Some(l) => (full, l), None => return oops("This market isn’t listed anymore", "It may be over.") } } Err(x) => return oops("Not right now", &x) }, Err(x) if x.starts_with("We can’t reach") => return welcome::waiting("Not right now", welcome::AWAY), Err(x) => return oops("Not right now", &x) };
     let (b, a, now) = (e.m.now(&slug, 3.0).await, e.watch(), time::now());
     shell(&ev.title, "markets", 0, html! { div.stack.wide {
         div { h1 { (ev.title) } p { @if ev.game { (if ev.start > now { time::when(ev.start, now) } else { "Playing now".into() }) } @else if !l.name.is_empty() { (l.name) } } }
         @if ev.lines.len() > 1 { div.tabs { @for x in &ev.lines { a href=(link(ev.cat, &ev.id, &x.slug)) aria-current=[(x.slug == slug).then_some("true")] { (if x.name.is_empty() || (ev.game && x.lines_up()) { "Who wins" } else { &x.name }) } } } }
-        @match b { Err(_) => p { "We can’t reach Polymarket’s prices right now. Load this page again in a moment." }, Ok(b) => div.side-by { @for long in [true, false] { (ticket(&ev, &l, long, &b.view(long), b.open, &a, now)) } } }
+        @match b { Err(_) => p.note { "We can’t reach Polymarket’s prices right now. Load this page again in a moment." }, Ok(b) => div.side-by { @for long in [true, false] { (ticket(&ev, &l, long, &b.view(long), b.open, &a, now)) } } }
         @if !l.desc.is_empty() { details { summary { "The exchange’s rules for this market" } p style="margin-top:10px" { (l.desc) } } }
     } })
 }
@@ -234,7 +252,7 @@ fn ticket(ev: &Event, l: &Line, long: bool, v: &View, open: bool, a: &Real, now:
     let wait = ev.game && ev.start > now;
     let body = json!({ "cat": ev.cat, "event": ev.id, "slug": l.slug, "long": long });
     let usd = a.limits.map_or(5.0, |x| x.order.min(if a.practice { 50.0 } else { 5.0 }));
-    html! { article.box.stack { b.mid { (to.pick) }
+    html! { article.box.stack { h2.mid { (to.pick) }
         @if let (Some(ask), true) = (ask, open) {
             dl.sum { div { dt { "Buy now at" } dd { (cents(ask.0)) } } @if let Some(b) = bid { div { dt { "Others wait at" } dd { (cents(b.0)) } } } div { dt { "100 shares, fee included" } dd { (money(100.0 * (ask.0 + to.rate * ask.0 * (1.0 - ask.0)))) } } }
             @if a.key.is_empty() { p { a href="/" { "Connect your account" } " to bet." } }
@@ -245,7 +263,7 @@ fn ticket(ev: &Event, l: &Line, long: bool, v: &View, open: bool, a: &Real, now:
                 div.each { label { "Most to spend" span.unit { i { "$" } input data-j="usd:num" inputmode="decimal" required value=(money(usd).replace(['$', ','], "")); } }
                     @if wait { label.when-line { "Price to wait at" span.unit.after { i { "¢" } input data-j="price:cents" inputmode="decimal" value=(bid.map_or(String::new(), |b| cents(b.0).replace('¢', ""))); } }
                         @if a.practice { label.when-smart { "Never more than" span.unit.after { i { "¢" } input data-j="max:cents" inputmode="decimal" value=(cents(ask.0).replace('¢', "")); } } } } }
-                button.btn.real type="submit" { "See what it costs" }
+                button.btn.real type="submit" { "See what it costs" span.sr { " to bet on " (to.pick) } }
                 p.sm.mut { "Nothing is sent until you confirm it on the next page." }
             } }
         } @else { p { "Nobody is selling this side right now." } }
@@ -267,8 +285,10 @@ pub async fn confirm(State(e): State<App>, h: HeaderMap, Path(t): Path<String>) 
     }
     if let Some(why) = &d.why { return small("Nothing was sent", 0, html! { p { (why) } div.row { a.btn href=(back) { "Back" } (home) } }) }
     let Some(o) = a.orders.iter().find(|o| o.id == d.order.id) else { return small("One moment", 1, html! { p { "We’re sending it." } }) };
-    if o.end.is_some() { return small(if o.got.shares <= 0.0 { if o.buy { "Nothing was bought" } else { "Nothing was sold" } } else if o.buy { "It’s yours" } else { "Sold" }, 0, html! { p { (o.note) } div.row { (home) a.btn href="/markets" { "Markets" } } }) }
-    small(if o.checking() { "Waiting for an answer" } else if o.waits() { "You’re in line" } else { "One moment" }, 2, html! { (order(o, now)) div.row { (home) } })
+    if o.end.is_some() { return small(if o.got.shares <= 0.0 { if o.buy { "Nothing was bought" } else { "Nothing was sold" } } else if o.buy { "It’s yours" } else { "Sold" }, 0, html! { p { (o.note) }
+        @if a.practice && o.buy && o.got.shares > 0.0 { p { (if o.to.game { "When the game is over" } else { "When it’s decided" }) ", how it ended is the first thing you see in Practice. You can close Willcall until then." } }
+        div.row { (home) a.btn href="/markets" { "Markets" } } }) }
+    small(if o.checking() { "Waiting for an answer" } else if o.waits() { "You’re in line" } else { "One moment" }, 2, html! { (order(o, now)) @if a.practice && o.waits() { p.sm.mut { "Your place only counts while Willcall runs. You can close this window, but don’t press Quit." } } div.row { (home) } })
 }
 /// Exactly what would be sent, and the most it can cost.
 fn ask(d: &Deal, token: &str, back: &str, now: i64, a: &Real) -> Html {
@@ -298,22 +318,38 @@ fn ask(d: &Deal, token: &str, back: &str, now: i64, a: &Real) -> Html {
 }
 
 /* ---------- agents ---------- */
+/// This program in a command people can paste. Windows shells want double quotes, and Git’s shell there eats backslashes without them.
+fn typed(exe: &str) -> String { if cfg!(windows) { format!("\"{exe}\"") } else if exe.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) { exe.into() } else { format!("'{}'", exe.replace('\'', r"'\''")) } }
+fn exe() -> String { std::env::current_exe().map_or("willcall".into(), |p| p.to_string_lossy().to_string()) }
+/// A place the system gave it for now. A command with that address would stop working.
+fn borrowed(exe: &str) -> Option<&'static str> {
+    if exe.contains("/AppTranslocation/") { Some("Move Willcall to your Applications folder first, and open it from there. Until then your Mac runs it from a temporary place, and the lines below would stop working.") }
+    else if exe.contains("\\Temp\\") { Some("Take Willcall out of the ZIP file first: right-click it, choose Extract All, and open it from the new folder. Until then Windows runs it from a temporary place, and the lines below would stop working.") }
+    else { None }
+}
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+const AGENT: &str = include_str!("../examples/agent.py");
 /// Every way to connect an agent. `id`: the one with an account of its own, or empty for the person's.
 pub fn ways(id: &str, key: &str, renew: &str) -> Html {
-    let exe = std::env::current_exe().map_or("willcall".into(), |p| p.to_string_lossy().to_string());
-    let quoted = if exe.contains(' ') { format!("\"{exe}\"") } else { exe.clone() };
+    let exe = exe();
+    let quoted = typed(&exe);
     let (name, more, mut args) = if id.is_empty() { ("willcall".to_string(), String::new(), vec!["mcp"]) } else { (format!("willcall-{id}"), format!(" --as {id}"), vec!["mcp"]) };
     if !id.is_empty() { args.extend(["--as", id]) }
     let file = serde_json::to_string_pretty(&json!({ "mcpServers": { &name: { "command": exe, "args": args } } })).unwrap_or_default();
-    let copy = |t: &str| html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" } } };
+    let copy = |t: &str, what: &str| html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" span.sr { " " (what) } } } };
     let url = format!("http://127.0.0.1:{}/mcp", place::port());
+    let shell = if cfg!(windows) { "Command Prompt" } else { "a terminal" };
     // An agent of its own is connected where it works, so the others there don't get it too.
-    let (scope, place) = if id.is_empty() { (" --scope user", "Paste this in a terminal.") } else { ("", "Paste this in a terminal, in the folder where this agent works. Use another folder for each agent.") };
+    let (scope, place) = if id.is_empty() { (" --scope user", format!("Paste this in {shell}, then start Claude Code again.")) } else { ("", format!("Paste this in {shell}, in the folder where this agent works, then start Claude Code there. Use another folder for each agent.")) };
+    let run = if cfg!(windows) { format!("set WILLCALL_SECRET=paste it here\n{PYTHON} agent.py") } else { format!("WILLCALL_SECRET=\"paste it here\" {PYTHON} agent.py") };
     html! {
-        section.stack { h2 { "Claude Code" } p { (place) } (copy(&format!("claude mcp add{scope} {name} -- {quoted} mcp{more}"))) }
-        section.stack { h2 { "Codex" } p { "Paste this in a terminal." } (copy(&format!("codex mcp add {name} -- {quoted} mcp{more}"))) }
-        section.stack { h2 { "Claude Desktop, Cursor and others" } p { "Open the agent’s settings for MCP servers, and add this to its file. In Claude Desktop it’s under Settings, Developer, Edit Config. Then start the agent again." } (copy(&file)) }
-        details open[!id.is_empty()] { summary { (if id.is_empty() { "My agent asks for an address" } else { "Your own script, or an agent that asks for an address" }) } div.stack style="margin-top:10px" { p { "Use this address, with the secret as a Bearer token. It only works on this computer." } (copy(&url)) div { button.btn.small type="button" data-copy=(key) { "Copy the secret" } " " button.btn.small type="button" data-do=(renew) data-ask="Make a new secret? Agents that use this address have to get the new one." { "Make a new secret" } } @if !id.is_empty() { p { "There’s a script to start from in " code { "examples/agent.py" } ", in Willcall’s public code." } } } }
+        @if let Some(why) = borrowed(&exe) { p.note.down { (why) } }
+        section.stack { h2 { "Claude Code" } p { (place) } (copy(&format!("claude mcp add{scope} {name} -- {quoted} mcp{more}"), "the line for Claude Code")) }
+        section.stack { h2 { "Codex" } p { "Paste this in " (shell) ", then start Codex again." } (copy(&format!("codex mcp add {name} -- {quoted} mcp{more}"), "the line for Codex")) }
+        section.stack { h2 { "Claude Desktop, Cursor, LM Studio and others" } p { "Open the agent’s settings for MCP servers, and add this to its file. In Claude Desktop it’s under Settings, Developer, Edit Config. Then close the agent completely and start it again." } (copy(&file, "the settings")) }
+        details open[!id.is_empty()] { summary { (if id.is_empty() { "My agent asks for an address, or it’s a script" } else { "Your own script, or an agent that asks for an address" }) } div.stack style="margin-top:10px" { p { "Use this address, with the secret as a Bearer token. It only works on this computer." } (copy(&url, "the address")) div { button.btn.small type="button" data-copy=(key) { "Copy the secret" } " " button.btn.small type="button" data-do=(renew) data-ask="Make a new secret? Agents that use this address have to get the new one." { "Make a new secret" } }
+            p { "This is a whole agent in Python. Save it as " b { "agent.py" } ", and run it like this in " (shell) ", with the secret in its place." } (copy(&run, "how to run it")) (copy(AGENT, "the script")) } }
+        section.stack { h2 { "Did it work?" } p { "Ask your agent: “What’s in my Willcall account?” It should say $10,000 of practice money, or what’s left of it. Willcall has to be open." } }
     }
 }
 pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {
@@ -363,10 +399,10 @@ class Maker(BaseHTTPRequestHandler):
     def log_message(self, *a): pass  # don’t print every question
 
 HTTPServer(("127.0.0.1", 9000), Maker).serve_forever()"#;
-const TRY: &str = "willcall try-maker http://localhost:9000";
 pub async fn makers(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
     let url = crate::market::lock(&e.maker).url.clone();
+    let lab = format!("{} try-maker http://localhost:9000", typed(&exe()));
     shell("Makers", "makers", 0, html! { div.stack.wide {
         div { h1 { "Let a maker wait for you" } p { "A maker chooses the price your order waits at, and moves it while the market moves. It never goes over the most you said." } @if !place::practice() { p.note { "Makers only work with practice money in this version." } } }
         div.cols {
@@ -376,9 +412,9 @@ pub async fn makers(State(e): State<App>, h: HeaderMap) -> Response {
                     form.stack data-do="/api/maker" { label { "Address of your own maker" input data-j="url" value=(url) placeholder="http://localhost:9000" autocomplete="off" autocapitalize="off" spellcheck="false"; } div { button.btn.go type="submit" { "Use this maker" } } p.sm.mut { "We ask it about a made-up game first. If it doesn’t answer, nothing changes." } }
                     @if !url.is_empty() { div { button.btn.small type="button" data-do="/api/maker" data-body="{\"url\":\"\"}" { "Go back to the one that comes with Willcall" } } }
                 }
-                section.stack { h2 { "Make one" } p { "A maker is any program that answers a question over HTTP. This one works: save it as " b { "maker.py" } ", run it with " b { "python3 maker.py" } ", and use " b { "http://localhost:9000" } "." }
-                    div.copy { code { (SAMPLE) } button.btn.small type="button" data-copy=(SAMPLE) { "Copy" } }
-                    p { "Is it any good? Try it on 300 made-up games first. It takes seconds, and says if yours is better than ours or just lucky." } div.copy { code { (TRY) } button.btn.small type="button" data-copy=(TRY) { "Copy" } }
+                section.stack { h2 { "Make one" } p { "A maker is any program that answers a question over HTTP. This one works: save it as " b { "maker.py" } ", run it with " b { (PYTHON) " maker.py" } ", and use " b { "http://localhost:9000" } "." }
+                    div.copy { code { (SAMPLE) } button.btn.small type="button" data-copy=(SAMPLE) { "Copy" span.sr { " the maker" } } }
+                    p { "Is it any good? Try it on 300 made-up games first. It takes seconds, and says if yours is better than ours or just lucky." } div.copy { code { (lab) } button.btn.small type="button" data-copy=(lab) { "Copy" span.sr { " the command for the lab" } } }
                 }
             }
             div.stack.wide {
@@ -393,6 +429,13 @@ pub async fn makers(State(e): State<App>, h: HeaderMap) -> Response {
 #[cfg(test)]
 mod tests {
     /// The maker we show people is the one in the examples folder, which the tests run.
+    #[test]
+    fn a_command_survives_odd_folders() {
+        if cfg!(windows) { assert_eq!(super::typed(r"C:\My Apps\willcall.exe"), "\"C:\\My Apps\\willcall.exe\"") }
+        else { assert_eq!(["/usr/bin/willcall", "/My Apps/willcall", "/it's $HOME/willcall"].map(super::typed), ["/usr/bin/willcall", "'/My Apps/willcall'", r"'/it'\''s $HOME/willcall'"].map(String::from)) }
+        assert!(super::borrowed("/private/var/folders/x/AppTranslocation/1/d/Willcall.app/Contents/MacOS/willcall").is_some() && super::borrowed(r"C:\Users\a\AppData\Local\Temp\Temp1_willcall.zip\Willcall\willcall.exe").is_some());
+        assert!(super::borrowed("/Applications/Willcall.app/Contents/MacOS/willcall").is_none());
+    }
     #[test]
     fn the_sample_is_the_example() { assert_eq!(super::SAMPLE, include_str!("../examples/maker.py").replace("\r\n", "\n").trim_end()) }
 }

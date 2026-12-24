@@ -127,6 +127,8 @@ impl Office {
         match done { Ok(()) => *disk = b, Err(x) => { note(format!("the account could not be saved: {x}")); return false } }
         true
     }
+    /// The last change isn't on disk, and nothing new is sent until it is.
+    pub fn stuck(&self) -> bool { self.owed.load(Relaxed) }
     fn keep_doors(&self, d: &Doors) -> Out<()> { write("doors.json", &serde_json::to_vec(d).unwrap_or_default()).map_err(|_| Fail(StatusCode::INTERNAL_SERVER_ERROR, "We couldn’t write that to disk, so nothing changed.".into())) }
     /// A copy to draw from.
     pub fn see(&self) -> Real { lock(&self.acc).clone() }
@@ -473,7 +475,7 @@ async fn begin(e: &App, t: &str) -> Out<String> {
     e.until(move |a| !a.active().any(|o| o.id == k && (o.how == How::Now || o.checking() || o.part.is_none()))).await;
     let a = e.see();
     Ok(match a.active().find(|o| o.id == id) {
-        Some(o) if o.waits() && o.part.is_some() && !o.checking() => "Your order is in line.".into(),
+        Some(o) if o.waits() && o.part.is_some() && !o.checking() => format!("Your order is in line: {} shares of {} at {}, until {}. Nothing is bought until its turn comes.", crate::orders::count(o.left()), o.to.full(), cents(o.part.as_ref().map_or(o.price, |p| p.send.price)), time::when(o.ends, time::now())),
         Some(_) if e.practice.is_some() => "The price is slow to come right now. This bet goes in as soon as it does, or it’s dropped. Look at the account in a minute, and don’t bet it again before that.".into(),
         Some(_) => "Polymarket hasn’t answered yet. We’re finding out what happened, and nothing is sent twice.".into(),
         None => a.orders.iter().find(|o| o.id == id).map_or(String::new(), |o| o.note.clone()),
@@ -570,7 +572,7 @@ async fn quit(State(e): St, _: Press) -> Out { e.bye.notify_one(); say("Willcall
 pub fn routes() -> Router<App> {
     let r = Router::new().route("/api/stop", post(stop)).route("/api/leave/{id}", post(leave)).route("/api/dismiss/{id}", post(dismiss)).route("/api/agent", post(new_agent)).route("/api/quit", post(quit)).route("/api/maker", post(maker))
         .route("/api/limits", post(limits)).route("/api/on", post(on)).route("/api/order", post(order)).route("/api/sell", post(sell)).route("/api/idea/{id}", post(idea)).route("/api/yes/{token}", post(yes));
-    if place::practice() { return r.route("/api/practice/reset", post(again)).merge(crate::players::routes()) }
+    if place::practice() { return r.route("/api/practice/reset", post(again)).route("/api/seen", post(crate::welcome::got_it)).merge(crate::players::routes()) }
     // Without these, no key can even be given to us.
     r.route("/api/connect", post(connect)).route("/api/disconnect", post(disconnect)).route("/api/state", post(state)).route("/api/passkey/new", post(new_passkey)).route("/api/passkey/add", post(add_passkey))
 }

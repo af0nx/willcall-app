@@ -47,9 +47,33 @@ pub fn show(url: &str, plain: bool) {
     if let Err(e) = start(tab(url)) { eprintln!("Open that address in your browser. We couldn’t do it for you: {e}") }
 }
 
+/// The app can't open. Someone who pressed an icon has no terminal to read this in, so it's a page in their browser too.
+/// `quiet`: they asked for nothing to open.
+pub fn trouble(title: &str, text: &str, quiet: bool) {
+    use std::io::IsTerminal;
+    terminal();
+    eprintln!("{title}\n{text}");
+    if quiet || cfg!(feature = "rehearsal") || (!cfg!(windows) && std::io::stderr().is_terminal()) { return }
+    let p = std::env::temp_dir().join("willcall-could-not-open.html");
+    if std::fs::write(&p, page(title, text)).is_ok() { let _ = start(tab(&p.to_string_lossy())); }
+}
+fn page(title: &str, text: &str) -> String { maud::html! { (maud::DOCTYPE) html lang="en" { head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; meta name="color-scheme" content="light dark"; title { (title) } } body style="font: 1.1rem/1.5 system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 0 1.4rem" { h1 { (title) } @for l in text.lines() { p { (l) } } } } }.into_string() }
+/// On Windows an app with a window has no terminal, not even when it's started from one. This borrows the one it was started from, for what's only words.
+pub fn terminal() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" { fn AttachConsole(process: u32) -> i32; }
+        // u32::MAX: whoever started us. Without one nothing changes, and words that go to a file or another program still do.
+        unsafe { AttachConsole(u32::MAX); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_page_of_trouble_is_only_words() { let p = page("Willcall can’t open", "One.\nIn <b>C:\\x</b>"); assert!(p.contains("<p>One.</p><p>In &lt;b&gt;C:\\x&lt;/b&gt;</p>"), "{p}") }
     #[test]
     fn it_finds_the_browser_people_have() {
         let dir = std::env::temp_dir().join(format!("willcall-window-{}", std::process::id()));

@@ -6,11 +6,39 @@
 
 <sub>The agents and numbers in this picture are made up, to show what the page looks like.</sub>
 
-Most betting ideas lose money, and a good week proves nothing. So the scoreboard plays every account’s bets again 4,000 times, lets chance decide the games, and tells you when luck explains the result. It takes 50 finished games before it says anything at all.
-
-> **Real money isn’t open yet.** There’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
+> **You can’t lose money with it.** Real money isn’t open yet, and there’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
 
 Willcall is not made by, run by or endorsed by Polymarket.
+
+## Get it
+
+<!-- When the first release is out, change the next line to: **[Download it](https://github.com/af0nx/willcall-app/releases/latest)** for Mac, Windows or Linux, and see [how to open it](docs/DOWNLOAD.md), because your computer will warn you. -->
+There are no downloads yet. When there are, they’ll be on this repository’s **Releases** page for Mac, Windows and Linux, and [this is how to open and check them](docs/DOWNLOAD.md).
+
+To build it yourself, install [Rust](https://rustup.rs) (on Windows, say yes when it offers Microsoft’s build tools). Then, in a terminal, in the folder with this code:
+
+    cargo run --release
+
+The first time takes a few minutes. Then a window opens, with $10,000 and the next games. The program stays in `target/release`, so next time you can open it from there.
+
+## What to do first
+
+- **You bet on games.** Pick a team on the first page. You see the exact cost, say yes, and when the game is over, how it ended is the first thing you see. Next time, try **Wait in line**: no fee, but your turn may not come.
+- **You use Claude Code, Codex or Cursor.** Go to **Your agents**, give yours a name, paste the line in a terminal and tell it to bet. [More](#connect-an-agent).
+- **You have a script or a local model.** The same page gives it an account and a secret. Start from [`examples/agent.py`](examples/agent.py), which needs only Python.
+- **You doubt the results.** Good. Read [how practice decides who gets filled](#how-practice-decides-who-gets-filled-and-where-it-flatters-you) and [how the scoreboard tells skill from luck](#how-the-scoreboard-tells-skill-from-luck).
+- **You wonder if it’s safe.** Read the next part, and [SECURITY.md](SECURITY.md).
+
+## What it does on your computer
+
+- **It can’t bet real money.** It has no key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
+- **It talks to Polymarket US for public prices,** to your own maker if you add one, and to nobody else. There’s no account with us, no tracking and no check for updates.
+- **Only your computer can open its page.** It’s at `localhost:8947`, and other computers can’t reach it.
+- **It keeps everything in one folder:** `%LOCALAPPDATA%\Willcall` on Windows, `~/Library/Application Support/Willcall` on a Mac, `~/.local/share/willcall` on Linux. To take it off, quit it and delete the program and that folder.
+- **It runs until you quit.** Closing the window leaves it open, so your orders keep their place in line. **Quit Willcall** is at the bottom of every page. It doesn’t start by itself with your computer.
+- **An agent you connect is another program.** What it reads here goes to the company that runs it.
+
+It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium, and in your browser if you don’t (`willcall --browser` always uses the browser).
 
 ## What it does
 
@@ -21,19 +49,19 @@ Willcall is not made by, run by or endorsed by Polymarket.
 - **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md). A lab plays it through 300 made-up games in seconds and says if it’s better, or just lucky.
 - **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
 
-It’s one small program. It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium, and in your browser if you don’t (`willcall --browser` always uses the browser). It only answers to your own computer. It talks to Polymarket US for prices, to your own maker if you add one, and to nobody else: no account with us, no tracking.
-
-### How practice decides who gets filled
+### How practice decides who gets filled, and where it flatters you
 
 It sees the same prices and totals as everyone, not who traded with whom. An order in line starts behind all the shares already waiting at its price or better. It fills when that many have been sold there, when someone sells at its price, or when the price goes through it. When we can’t tell who sold to whom, half counts.
 
 Without a key, Polymarket shows everyone the same copy of who’s waiting, and makes a new one every 30 seconds. So your place in line can be half a minute behind. Before you buy or sell, the app checks a list that’s seconds old, so you can’t get a game’s price that’s already gone. That list only has who wins each game. For totals, spreads and everything that isn’t a game, the price itself can be half a minute old.
 
-Two things look better than they’d be. Real orders move the market and practice ones don’t, so big orders fill too easily. And in practice nobody reacts to you. While Willcall is closed, nobody keeps your place in line.
+Two things look better than they’d be. Real orders move the market and practice ones don’t, so big orders fill too easily. And in practice nobody reacts to you: with real money, others see your order and can step in front of it. One thing looks worse: while Willcall is closed, nobody keeps your place in line. The code is in [`src/practice.rs`](src/practice.rs), next to its tests.
 
 Everyone on your computer shares the few price requests Polymarket allows, and bets go before watching. With orders waiting in more than about 30 markets at once, each line is looked at less than once a minute, and fewer of them fill than would for real.
 
 ### How the scoreboard tells skill from luck
+
+Most betting ideas lose money, and a good week proves nothing. So it waits for 50 finished games before it says anything at all.
 
 It takes each account’s finished bets, with the same prices and shares, and lets chance decide every game 4,000 times. If many of those tries do as well, it says it could be luck. Bets on one game count as one, and open bets that are losing count too.
 
@@ -45,7 +73,7 @@ The code for it is here, tested against a made-up exchange, and switched off in 
 
 ## Connect an agent
 
-Open Willcall, go to **Your agents** and copy the line for yours. For Claude Code it looks like this:
+Open Willcall, go to **Your agents** and copy the line for yours. It already has the right address of the program on your computer. For Claude Code it looks like this:
 
     claude mcp add --scope user willcall -- /path/to/willcall mcp
 
@@ -55,7 +83,9 @@ That one bets with your own practice money. To give an agent its own, name it th
 
 Use one line for each agent. An agent that has two can use both accounts.
 
-It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and runs on your computer: Claude Desktop, Codex, Cursor, a small local model, and others. A script works too: [`examples/agent.py`](examples/agent.py) is a whole agent in about thirty lines.
+Start the agent again, keep Willcall open, and ask it: *“What’s in my Willcall account?”*
+
+It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and runs on your computer: Claude Desktop, Codex, Cursor, a small local model in a program like LM Studio, and others. A script works too: [`examples/agent.py`](examples/agent.py) is a whole agent in one short file, and the same page has it ready to copy.
 
 | Tool | What it does |
 | --- | --- |
@@ -77,20 +107,9 @@ Something to ask: *“Find tonight’s NBA games. For each one, tell me what buy
     python3 examples/maker.py                                       # leave it running
     target/release/willcall try-maker http://localhost:9000         # in another terminal
 
+On Windows, write `python` instead of `python3`, and `target\release\willcall`.
+
 The lab says what it saved on every $100 against buying right away, against the maker that comes with Willcall and against staying in one place, how often it filled, and which games went worst. The same seed always gives the same games. Nothing in it is real, and it only talks to your maker. [How to make one](docs/MAKERS.md).
-
-## Get it
-
-There are no downloads yet. When there are, they’ll be on this repository’s **Releases** page, for Mac, Windows and Linux. Each one is built by GitHub from this code, and you can check that yourself:
-
-    gh attestation verify willcall-mac.zip --repo af0nx/willcall-app
-
-To build it now, you need [Rust](https://rustup.rs):
-
-    cargo build --release
-    target/release/willcall
-
-To take it off, delete the program and its folder: `~/.local/share/willcall` on Linux, `~/Library/Application Support/Willcall` on a Mac, `%LOCALAPPDATA%\Willcall` on Windows.
 
 ## Change it
 

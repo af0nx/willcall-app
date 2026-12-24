@@ -34,7 +34,7 @@ pub fn told(e: &App, n: usize) -> String {
     if a.waited.asked > 0.0 { o.push(format!("Waiting in line: {} of {} shares came, and they cost {} {} than buying right away.", count(a.waited.got), count(a.waited.asked), money(a.waited.saved.abs()), if a.waited.saved < 0.0 { "more" } else { "less" })) }
     o.push(if s.v.word == Word::Early { format!("Too early to say if this is skill: it takes {ENOUGH} finished games.") } else { format!("Picking at random at the same prices does this well {}.", often(s.v.luck)) });
     if h.past.is_empty() { o.push("No bet has finished yet. my_account shows the open ones.".into()) }
-    for p in h.past.iter().rev().take(n) { o.push(format!("- {}, {} ({}): {} shares, {}, cost {} with {} of fee, got {} back, {}{}.{}", time::date(p.end), p.pick, p.title, count(p.tale.shares), paid(&p.tale), money(p.tale.spent), money(p.tale.fee), money(p.tale.back), if p.tale.made() < 0.0 { "lost " } else { "made " }, money(p.tale.made().abs()), p.tale.said.iter().filter(|x| !x.why.is_empty()).map(|x| format!(" Reason to {}: “{}”", if x.sold { "sell" } else { "buy" }, x.why)).collect::<String>())) }
+    for p in h.past.iter().rev().take(n) { o.push(format!("- {}, {} ({}): {} shares, {}, cost {}, got {} back, fees of {} included, {}{}.{}", time::date(p.end), p.pick, p.title, count(p.tale.shares), paid(&p.tale), money(p.tale.spent), money(p.tale.back), money(p.tale.fee), if p.tale.made() < 0.0 { "lost " } else { "made " }, money(p.tale.made().abs()), p.tale.said.iter().filter(|x| !x.why.is_empty()).map(|x| format!(" Reason to {}: “{}”", if x.sold { "sell" } else { "buy" }, x.why)).collect::<String>())) }
     o.join("\n")
 }
 
