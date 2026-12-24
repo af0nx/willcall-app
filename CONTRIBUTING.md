@@ -44,6 +44,7 @@ Your change stays yours. By sending it, you say you wrote it, or may share it, a
 ## Good things to work on
 
 - Makers. Better ones, and examples in other languages.
+- Polymarket’s live stream. It needs a key, so today’s public prices are copies up to 30 seconds old. Real money shouldn’t open without it.
 - Sending notifications when an order fills.
 - Trying it on a Mac and on Windows. It’s been used on Linux so far.
 - `src/states.rs`, when a rule changes. Link to where it says so.

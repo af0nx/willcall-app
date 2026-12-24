@@ -1,6 +1,6 @@
 # Willcall
 
-Practice betting on [Polymarket US](https://polymarket.us) with live prices and made-up money, by yourself or with your agents. It runs on your own computer, and there’s nothing to sign up for.
+Practice betting on [Polymarket US](https://polymarket.us) with real prices and made-up money, by yourself or with your agents. It runs on your own computer, and there’s nothing to sign up for.
 
 > **Real money isn’t open yet.** There’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
 
@@ -18,7 +18,9 @@ It’s one small program. It opens a page in your browser and only answers to yo
 
 ### How practice decides who gets filled
 
-It sees the same prices and totals as everyone, not who traded with whom. An order in line starts behind all the shares already waiting at its price or better. It fills when that many have traded there, when someone sells at its price, or when the price goes through it. If that leaves doubt, it doesn’t fill.
+It sees the same prices and totals as everyone, not who traded with whom. An order in line starts behind all the shares already waiting at its price or better. It fills when that many have been sold there, when someone sells at its price, or when the price goes through it. When we can’t tell who sold to whom, half counts.
+
+Without a key, Polymarket shows everyone the same copy of who’s waiting, and makes a new one every 30 seconds. So your place in line can be half a minute behind. Before you buy or sell, the app checks a list that’s seconds old, so you can’t get a game’s price that’s already gone. That list only has who wins each game. For totals, spreads and everything that isn’t a game, the price itself can be half a minute old.
 
 Two things look better than they’d be. Real orders move the market and practice ones don’t, so big orders fill too easily. And in practice nobody reacts to you. While Willcall is closed, nobody keeps your place in line.
 

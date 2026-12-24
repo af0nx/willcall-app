@@ -18,7 +18,7 @@ pub fn question(o: &Order, v: &View, now: i64) -> Value {
     json!({
         "v": 1, "now": now,
         "market": { "id": to.slug, "title": to.title, "pick": to.pick, "league": to.league, "start": to.start, "tick": to.tick, "fee": to.rate },
-        "book": { "bids": side(&v.buy), "asks": side(&v.sell), "last": v.last, "traded": v.traded },
+        "book": { "bids": side(&v.buy), "asks": side(&v.sell), "last": v.last, "traded": v.traded, "at": v.at },
         "order": { "id": o.id, "shares": o.shares, "left": o.left(), "max": o.price, "price": o.part.as_ref().map(|p| p.send.price), "since": o.part.as_ref().map(|p| p.at), "ahead": o.ahead, "moves": o.moves, "ends": o.ends },
     })
 }
@@ -36,7 +36,7 @@ pub const EXAMPLE: &str = r#"{
   "book": {
     "bids": [[0.39, 500], [0.38, 900]],
     "asks": [[0.41, 300], [0.42, 1000]],
-    "last": 0.40, "traded": 120000
+    "last": 0.40, "traded": 120000, "at": 1798045184000
   },
   "order": {
     "id": "test", "shares": 50, "left": 50,
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn the_example_is_like_a_real_question() {
         let to = Target { cat: "nba".into(), league: "nba".into(), event: "e".into(), slug: "m".into(), title: "Hornets at Magic".into(), pick: "Hornets".into(), long: true, start: 9_000_000, rate: 0.0695, tick: 0.01, game: true };
-        let v = View { buy: vec![(0.39, 500.0)], sell: vec![(0.41, 300.0)], last: Some(0.4), traded: 1.0, open: true };
+        let v = View { buy: vec![(0.39, 500.0)], sell: vec![(0.41, 300.0)], last: Some(0.4), traded: 1.0, open: true, ..View::default() };
         let o = Order::buy("o".into(), to, How::Smart, 20.0, None, 0, &v, Clock { now: 0, pace: 1.0 }).unwrap();
         let (q, e) = (question(&o, &v, 0), example());
         let names = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();

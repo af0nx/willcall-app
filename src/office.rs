@@ -388,7 +388,7 @@ async fn want(e: &App, q: Wish, from: Option<String>) -> Out<String> {
     connected(e)?;
     if q.how == How::Smart && e.practice.is_none() { return Err(no("Makers only work with practice money in this version. Buy now, or wait at your own price.")) }
     let (ev, line) = e.target(&q.cat, &q.event, &q.slug).await?;
-    let v = e.m.book(&q.slug, 3.0).await.map_err(|_| away())?.view(q.long);
+    let v = e.m.now(&q.slug, 3.0).await.map_err(|_| away())?.view(q.long);
     let o = Order::buy(secret()[..12].into(), Target::new(&ev, &line, q.long), q.how, q.usd, q.price, 0, &v, e.clock())?;
     offer(e, o, from).await
 }
@@ -397,7 +397,7 @@ struct Which { slug: String, long: bool }
 async fn sell(State(e): St, _: Press, Json(q): Json<Which>) -> Out { go(part(&e, &q.slug, q.long, None).await?) }
 async fn part(e: &App, slug: &str, long: bool, from: Option<String>) -> Out<String> {
     let b = e.see().bet(slug, long).cloned().ok_or_else(|| no("You don’t have that bet anymore."))?;
-    let v = e.m.book(slug, 3.0).await.map_err(|_| away())?.view(long);
+    let v = e.m.now(slug, 3.0).await.map_err(|_| away())?.view(long);
     offer(e, Order::sell(secret()[..12].into(), &b, &v, e.clock())?, from).await
 }
 /// Nothing is sent yet. The answer is a page that says exactly what would be.

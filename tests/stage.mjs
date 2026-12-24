@@ -2,7 +2,7 @@
 // Usage: node tests/stage.mjs          practice money
 //        node tests/stage.mjs --real   a made-up real account. Its key is printed here and only works here
 import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { bolsa as exchange } from './pretend_exchange.mjs';
+import { exchange } from './pretend_exchange.mjs';
 const real = process.argv.includes('--real'), MIN = 6e4, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-stage-')), EXCHANGE = 18956, PORT = 18957;
 if (spawnSync('cargo', ['build', '--features', 'rehearsal', '--target-dir', 'target/rehearsal'], { stdio: 'inherit' }).status) process.exit(1);
 const X = await exchange({ port: EXCHANGE }), a = X.account(500), games = [];

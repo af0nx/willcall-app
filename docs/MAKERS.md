@@ -24,7 +24,7 @@ One JSON object, about every 5 seconds for each order that waits:
       "market": { "id": "aec-nba-cha-orl-2026-12-23", "title": "Hornets at Magic", "pick": "Hornets",
                   "league": "nba", "start": 1798070400000, "tick": 0.01, "fee": 0.0695 },
       "book":   { "bids": [[0.39, 500], [0.38, 900]], "asks": [[0.41, 300], [0.42, 1000]],
-                  "last": 0.40, "traded": 120000 },
+                  "last": 0.40, "traded": 120000, "at": 1798045184000 },
       "order":  { "id": "3f9c…", "shares": 50, "left": 50, "max": 0.41, "price": 0.39,
                   "since": 1798045100000, "ahead": 500, "moves": 0, "ends": 1798070400000 }
     }
@@ -36,6 +36,7 @@ One JSON object, about every 5 seconds for each order that waits:
 | `market.fee` | Buying right away costs `fee × price × (1 − price)` more for each share. Waiting has no fee |
 | `book.bids`, `book.asks` | `[price, shares]`, best first, 20 at most. Your own order isn’t in them |
 | `book.last`, `book.traded` | The last price, and the shares ever traded in this market |
+| `book.at` | When Polymarket made this copy of the book. It makes a new one every 30 seconds, so you often get the same one again |
 | `order.max` | The most the customer agreed to pay for a share |
 | `order.price`, `order.since` | Where it waits now, and since when. `null` before it’s in line |
 | `order.ahead` | Others’ shares at that price or better. Some of them may be behind you |

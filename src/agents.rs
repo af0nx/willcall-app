@@ -263,7 +263,7 @@ async fn find(e: &App, a: &Value) -> Said {
 }
 async fn details(e: &App, a: &Value) -> Said {
     let (ev, l) = market(e, a).await?;
-    let (b, now) = (e.m.book(&l.slug, 3.0).await.map_err(|_| "We can’t reach Polymarket’s prices right now. Try again in a moment.")?, time::now());
+    let (b, now) = (e.m.now(&l.slug, 3.0).await.map_err(|_| "We can’t reach Polymarket’s prices right now. Try again in a moment.")?, time::now());
     let mut o = vec![format!("{}{}.{}", ev.title, if ev.game { format!(", {}", if ev.start > now { time::when(ev.start, now) } else { "playing now".into() }) } else { String::new() }, if b.open { "" } else { " Trading is stopped right now." })];
     if !l.name.is_empty() { o.push(format!("The question: {}.", l.name)) }
     for long in [true, false] {

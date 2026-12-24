@@ -1,7 +1,7 @@
 //! Which exchange this copy talks to, and where it keeps its things. Decided when it's built, so nothing running next to it can point it somewhere else.
 use std::path::PathBuf;
 
-/// Can people connect a key and bet with real money? It stays closed until Polymarket US agrees in writing and someone from outside has checked this code.
+/// Can people connect a key and bet with real money? It stays closed until Polymarket US agrees in writing, someone from outside has checked this code, and it reads the exchange's live stream: the public book is a copy up to 30 seconds old, and our own order may not be in it yet.
 /// Tests with a made-up exchange (`--features rehearsal`) are always open.
 pub const OPEN: bool = cfg!(feature = "rehearsal");
 /// Made-up money and real prices. It's all there is until real money opens, and after that it's a choice: `willcall --practice`.

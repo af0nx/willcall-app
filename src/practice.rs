@@ -15,11 +15,12 @@ const BLINK: f64 = 60.0;
 struct Spot {
     id: String, send: Send, state: Where, filled: f64, usd: f64, fee: f64,
     /* others waiting at a better price, and before us at ours */ better: f64, level: f64, /* for sale at our price or less, already counted */ took: f64, /* shares ever traded there, and when we last looked */ traded: f64, at: i64,
+    /* when it got in line, and if we've seen the line since */ #[serde(default)] since: i64, #[serde(default)] seen: bool,
 }
 impl Spot {
     fn left(&self) -> f64 { (self.send.shares - self.filled).max(0.0) }
     fn waits(&self) -> bool { self.state == Where::Waiting }
-    fn seen(&self) -> Seen { Seen { id: self.id.clone(), state: self.state.clone(), filled: self.filled, usd: self.usd, fee: self.fee } }
+    fn says(&self) -> Seen { Seen { id: self.id.clone(), state: self.state.clone(), filled: self.filled, usd: self.usd, fee: self.fee } }
 }
 /// The whole account, with no network and no clock of its own, so every case can be tested.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -41,11 +42,11 @@ impl Till {
     }
     /// A new order. The same name twice is the same order.
     fn put(&mut self, s: &Send, rate: f64, v: &View, c: Clock) -> Seen {
-        if let Some(o) = self.spots.iter().find(|o| o.send.key == s.key) { return o.seen() }
+        if let Some(o) = self.spots.iter().find(|o| o.send.key == s.key) { return o.says() }
         self.n += 1;
         let at = |f: &dyn Fn(f64) -> bool| View::sum(&v.buy, f);
         let state = match self.refuse(s, rate, v) { Some(w) => Where::Refused(w.into()), None => Where::Waiting };
-        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, state };
+        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, since: c.now, seen: !c.past(v.at, 1.5), state };
         self.spots.insert(0, o);
         if self.spots[0].waits() && s.life == Life::Now {
             // Take what's there, from the best price on, and drop the rest.
@@ -62,7 +63,7 @@ impl Till {
         }
         let mut old = 0;
         self.spots.retain(|o| o.waits() || { old += 1; old <= 100 });
-        self.spots[0].seen()
+        self.spots[0].says()
     }
     fn fill(&mut self, k: usize, n: f64, p: f64) {
         if n < EPS { return }
@@ -82,15 +83,17 @@ impl Till {
         let Life::Until(ends) = o.send.life else { return };
         if !o.waits() { return }
         if c.now >= ends { o.state = Where::Over; return }
-        if !v.open { return }
+        // Prices come as copies, up to half a minute old. One from before we got in line says nothing about us, and we start counting trades at the first one after.
+        if !v.open || (!o.seen && v.at <= o.since) { return }
         let p = o.send.price;
-        let (moved, watched) = ((v.traded - o.traded).max(0.0), !c.past(o.at, BLINK));
+        let (moved, watched) = (if o.seen { (v.traded - o.traded).max(0.0) } else { 0.0 }, !c.past(o.at, BLINK));
+        if !o.seen { (o.seen, o.better, o.level) = (true, View::sum(&v.buy, |x| x > p + EPS), View::sum(&v.buy, |x| (x - p).abs() < EPS)) }
         let mut n = 0.0;
         if moved > EPS && let Some(last) = v.last {
             // Someone sold for less than we offer. They would have sold to us first.
             if last < p - EPS { n = moved }
-            // Sold at our price: first to everyone before us.
-            else if last < p + EPS && watched { let here = (moved - o.better).max(0.0); n = (here - o.level).max(0.0); o.level = (o.level - here).max(0.0) }
+            // Sold at our price: first to everyone before us. We know that about the last trade. Of the others since our last look, half could be people buying from the sellers.
+            else if last < p + EPS && watched { let sold = v.size.min(moved) + (moved - v.size).max(0.0) / 2.0; let here = (sold - o.better).max(0.0); n = (here - o.level).max(0.0); o.level = (o.level - here).max(0.0) }
         }
         // For sale at our price: that would have been a trade with us. Each share counts once.
         let offered = View::sum(&v.sell, |x| x <= p + EPS);
@@ -131,13 +134,13 @@ impl Practice {
         Ok(r)
     }
     async fn view(&self, s: &Send, ttl: f64) -> Said<View> { Ok(self.m.book(&s.slug, ttl).await.map_err(|_| Oops::Later)?.view(s.long)) }
-    pub async fn place(&self, s: &Send, rate: f64) -> Said<Seen> { let v = self.view(s, 1.0).await?; self.change(|t| t.put(s, rate, &v, self.clock())) }
+    pub async fn place(&self, s: &Send, rate: f64) -> Said<Seen> { let v = self.m.now(&s.slug, 1.0).await.map_err(|_| Oops::Later)?.view(s.long); self.change(|t| t.put(s, rate, &v, self.clock())) }
     pub async fn look(&self, id: &str, s: &Send) -> Said<Seen> {
         let late = matches!(s.life, Life::Until(t) if time::now() >= t);
         let v = if late { View::default() } else { self.view(s, 2.5).await? };
-        self.change(|t| { let k = t.spots.iter().position(|o| o.id == id)?; t.watch(k, &v, self.clock()); Some(t.spots[k].seen()) })?.ok_or(Oops::No("There’s no such order.".into()))
+        self.change(|t| { let k = t.spots.iter().position(|o| o.id == id)?; t.watch(k, &v, self.clock()); Some(t.spots[k].says()) })?.ok_or(Oops::No("There’s no such order.".into()))
     }
-    pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::seen) }
+    pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::says) }
     pub fn cancel(&self, id: &str) -> Said<()> { self.change(|t| t.cancel(id)) }
     pub async fn whole(&self) -> Said<Whole> {
         let l: Vec<String> = lock(&self.till).held.iter().map(|h| h.slug.clone()).collect();
@@ -157,7 +160,7 @@ mod tests {
     fn at(s: f64) -> Clock { Clock { now: 1_798_045_200_000 + (s * 1000.0) as i64, pace: 1.0 } }
     fn send(key: &str, buy: bool, shares: f64, price: f64, wait: bool) -> Send { Send { key: key.into(), slug: "m".into(), long: true, buy, shares, price, life: if wait { Life::Until(at(3600.0).now) } else { Life::Now }, human: true } }
     /// 500 wait at 39¢ and 900 at 38¢. 300 are for sale at 40¢ and 1,000 at 41¢.
-    fn view() -> View { View { buy: vec![(0.39, 500.0), (0.38, 900.0)], sell: vec![(0.40, 300.0), (0.41, 1000.0)], last: Some(0.40), traded: 1000.0, open: true } }
+    fn view() -> View { View { buy: vec![(0.39, 500.0), (0.38, 900.0)], sell: vec![(0.40, 300.0), (0.41, 1000.0)], last: Some(0.40), size: 1e9, traded: 1000.0, open: true, at: 0 } }
     fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
 
     #[test]
@@ -203,7 +206,7 @@ mod tests {
     fn the_line_moves_one_share_at_a_time() {
         let mut t = Till::new();
         t.put(&send("a", true, 100.0, 0.39, true), 0.0695, &view(), at(0.0));
-        let mut look = |s: f64, v: View| { t.watch(0, &v, at(s)); (t.spots[0].filled, t.spots[0].level) };
+        let mut look = |s: f64, v: View| { t.watch(0, &View { at: at(s).now, ..v }, at(s)); (t.spots[0].filled, t.spots[0].level) };
         // Nothing traded. Then 200 sold at our price: 300 are still before us, even when more people come.
         assert_eq!(look(5.0, view()), (0.0, 500.0));
         assert_eq!(look(10.0, View { buy: vec![(0.39, 700.0)], last: Some(0.39), traded: 1200.0, ..view() }), (0.0, 300.0));
@@ -229,6 +232,7 @@ mod tests {
         t.put(&send("a", true, 100.0, 0.39, true), 0.0695, &view(), at(0.0));
         let b = t.clone();
         // Closed for ten minutes. Trades at our price may have come from anywhere in that time.
+        t.watch(0, &View { at: at(1.0).now, ..view() }, at(1.0));
         t.watch(0, &View { last: Some(0.39), traded: 90_000.0, ..view() }, at(600.0));
         assert_eq!(t.spots[0].filled, 0.0);
         // A price under ours says it went through.
@@ -238,6 +242,24 @@ mod tests {
         let mut t = b;
         t.watch(0, &View { last: Some(0.05), traded: 99_000.0, ..view() }, at(3600.0));
         assert!(t.spots[0].filled == 0.0 && t.spots[0].state == Where::Over && t.cash == START);
+    }
+    #[test]
+    fn old_copies_of_the_line_prove_nothing() {
+        let see = |t: &mut Till, made: f64, s: f64, v: View| { t.watch(0, &View { at: at(made).now, ..v }, at(s)); (t.spots[0].filled, t.spots[0].level) };
+        let sold = |traded: f64, size: f64| View { last: Some(0.39), traded, size, ..view() };
+        // In line at 20 seconds, with a copy made at 0.
+        let mut t = Till::new();
+        t.put(&send("a", true, 100.0, 0.39, true), 0.0695, &View { at: at(0.0).now, ..view() }, at(20.0));
+        // The same copy again, and then the first one after. 5,000 were sold in between, but some of that was before we came.
+        assert_eq!(see(&mut t, 0.0, 25.0, sold(1000.0, 10.0)), (0.0, 500.0));
+        assert_eq!(see(&mut t, 30.0, 31.0, View { buy: vec![(0.39, 620.0)], ..sold(6000.0, 10.0) }), (0.0, 620.0));
+        // From here on it counts: the last trade, and half of the others. 20 + 400 / 2 = 220.
+        assert_eq!(see(&mut t, 60.0, 61.0, View { buy: vec![(0.39, 900.0)], ..sold(6420.0, 20.0) }), (0.0, 400.0));
+        assert_eq!(see(&mut t, 90.0, 91.0, View { buy: vec![(0.39, 900.0)], ..sold(7280.0, 20.0) }), (40.0, 0.0));
+        // Someone who sells at our price sells to us, even in the first copy.
+        let mut t = Till::new();
+        t.put(&send("a", true, 100.0, 0.39, true), 0.0695, &View { at: at(0.0).now, ..view() }, at(20.0));
+        assert_eq!(see(&mut t, 30.0, 31.0, View { sell: vec![(0.38, 60.0)], ..view() }).0, 60.0);
     }
     /// This file may read prices and nothing else.
     #[test]

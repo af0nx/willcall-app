@@ -55,7 +55,7 @@ pub async fn home(State(e): State<App>, h: HeaderMap) -> Response {
 /// For someone who has never bet here.
 fn first() -> Html { html! { section.stack { h2 { "Three things to try" } ol.three.across {
     li { div.stack.tight { h3.mid { "Bet on a game" } p { "Open a market, choose “Wait in line” and see if your price comes. Waiting has no fee, but your turn may not come." } div { a.btn.go href="/markets" { "See the markets" } } } }
-    li { div.stack.tight { h3.mid { "Let your agent try" } p { "Connect Claude, Codex or another agent. It reads the live prices and bets with this practice money." } div { a.btn href="/agents" { "Connect an agent" } } } }
+    li { div.stack.tight { h3.mid { "Let your agent try" } p { "Connect Claude, Codex or another agent. It reads the real prices and bets with this practice money." } div { a.btn href="/agents" { "Connect an agent" } } } }
     li { div.stack.tight { h3.mid { "Bring your own maker" } p { "A maker moves your order while the market moves. One comes with the app, and yours can be twenty lines of code." } div { a.btn href="/makers" { "See how" } } } }
 } } } }
 fn soon() -> Html { html! { section.stack { h2 { "Real money" } p { "It isn’t open yet. It opens once Polymarket US agrees and someone from outside has checked this app." }
@@ -220,7 +220,7 @@ pub async fn markets(State(e): State<App>, h: HeaderMap, Query(q): Query<Look>) 
 pub async fn market(State(e): State<App>, h: HeaderMap, Path((c, ev, slug)): Path<(String, String, String)>) -> Response {
     if !e.known(&h) { return stranger() }
     let (ev, l) = match e.target(&c, &ev, &slug).await { Ok(_) => match e.m.full(&c, &ev).await { Ok(full) => { let l = full.lines.iter().find(|l| l.slug == slug).cloned(); match l { Some(l) => (full, l), None => return oops("This market isn’t listed anymore", "It may be over.") } } Err(x) => return oops("Not right now", &x) }, Err(x) => return oops("Not right now", &x) };
-    let (b, a, now) = (e.m.book(&slug, 3.0).await, e.watch(), time::now());
+    let (b, a, now) = (e.m.now(&slug, 3.0).await, e.watch(), time::now());
     shell(&ev.title, "markets", 0, html! { div.stack.wide {
         div { h1 { (ev.title) } p { @if ev.game { (if ev.start > now { time::when(ev.start, now) } else { "Playing now".into() }) } @else if !l.name.is_empty() { (l.name) } } }
         @if ev.lines.len() > 1 { div.tabs { @for x in &ev.lines { a href=(link(ev.cat, &ev.id, &x.slug)) aria-current=[(x.slug == slug).then_some("true")] { (if x.name.is_empty() || (ev.game && x.lines_up()) { "Who wins" } else { &x.name }) } } } }
@@ -306,7 +306,7 @@ pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {
     let copy = |t: &str| html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" } } };
     let (url, key) = (format!("http://127.0.0.1:{}/mcp", place::port()), crate::market::lock(&e.local).agent.clone());
     shell("Your agents", "agents", 0, html! { div.stack.wide {
-        div { h1 { "Connect your agents" } p { @if place::practice() { "Claude, Codex or any other agent can read the live markets and bet with your practice money. It never touches real money." } @else { "An agent can read the markets and your account, and write an idea on your page. It can’t bet: every order needs your passkey." } } }
+        div { h1 { "Connect your agents" } p { @if place::practice() { "Claude, Codex or any other agent can read the real markets and bet with your practice money. It never touches real money." } @else { "An agent can read the markets and your account, and write an idea on your page. It can’t bet: every order needs your passkey." } } }
         div.cols {
             div.stack.wide {
                 section.stack { h2 { "Claude Code" } p { "Paste this in a terminal." } (copy(&format!("claude mcp add --scope user willcall -- {quoted} mcp"))) }

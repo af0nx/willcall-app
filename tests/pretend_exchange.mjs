@@ -1,7 +1,6 @@
 // A made-up Polymarket US on this computer: accounts, balances, a book with a line, fees, and the names and shapes of their documentation.
 // It checks everything it's sent, keeps honest books, and misbehaves when told to. It never talks to the real exchange.
-// By itself, to look at the pages with live prices from the shared cache: node tests/bolsa_us.mjs 18956 http://127.0.0.1:8959/pm
-import http from 'node:http'; import crypto from 'node:crypto'; import { pathToFileURL } from 'node:url';
+import http from 'node:http'; import crypto from 'node:crypto';
 
 // Whole numbers everywhere: prices in 0.0001 dollars, shares in 0.01, so money is in 0.000001 dollars and nothing is ever rounded by accident.
 const P = (x) => Math.round(x * 1e4), Q = (x) => Math.round(x * 100), cash = (n, d = 6) => ({ value: (n / 1e6).toFixed(d), currency: 'USD' }), px = (n) => ({ value: (n / 1e4).toFixed(4), currency: 'USD' }), qty = (n) => (n / 100).toFixed(2);
@@ -9,9 +8,9 @@ const P = (x) => Math.round(x * 1e4), Q = (x) => Math.round(x * 100), cash = (n,
 const even = (n) => { const c = n / 1e4, f = Math.floor(c), r = c - f; return 1e4 * (Math.abs(r - .5) < 1e-9 ? f + f % 2 : Math.round(c)); };
 const FIELDS = ['marketSlug', 'type', 'price', 'quantity', 'tif', 'intent', 'manualOrderIndicator', 'synchronousExecution', 'maxBlockTime', 'goodTillTime', 'participateDontInitiate'];
 
-export async function bolsa({ port, pace = 1, from } = {}) {
+export async function exchange({ port, pace = 1 } = {}) {
   const M = {}, E = {}, A = {}, O = {}, faults = [], seen = [], plans = []; let n = 0, peak = 0;
-  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, get peak() { return peak; } };
+  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, /* like the real one, when set: seconds it hands out the same copy of a book, and requests for single markets it takes in 10 seconds */ copies: 0, few: 0, refused: 0, get peak() { return peak; } };
   const fault = (t) => { faults.push(t); return t; }, id = () => 'ORD' + String(++n).padStart(9, '0');
 
   /* ---------- markets ---------- */
@@ -34,10 +33,6 @@ export async function bolsa({ port, pace = 1, from } = {}) {
     }
     return left;
   }
-  const load = async (slug) => {
-    if (M[slug] || !from) return M[slug]; const get = async (p) => (await fetch(from + p)).json(), b = (await get(`/v1/markets/${slug}/book`)).marketData, r = (await get(`/v1/market/slug/${slug}`)).market; if (!b || !r) return;
-    const l = (a) => (a || []).map((x) => ({ p: P(+x.px.value), q: Q(+x.qty), o: null })); return M[slug] = { slug, tick: P(+r.orderPriceMinTickSize), min: Q(+r.minimumTradeQty), state: b.state, settle: null, last: P(+(b.stats?.lastTradePx?.value ?? .5)), lastQty: 0, shares: 0, bids: l(b.bids), asks: l(b.offers), title: r.title || r.question, team: r.marketSides?.map((s) => s.description) };
-  };
 
   /* ---------- accounts ---------- */
   /** Someone who put money in and made a key at polymarket.us/developer. */
@@ -110,6 +105,7 @@ export async function bolsa({ port, pace = 1, from } = {}) {
   const show = (o) => ({ id: o.id, marketSlug: o.slug, side: o.side, type: 'LIMIT', price: px(o.p), quantity: qty(o.q), cumQuantity: qty(o.cum), leavesQuantity: qty(open(o) ? o.q - o.cum : 0), time_in_force: o.till ? 'GTD' : 'IOC', good_till_time_ms: String(o.till ?? 0), state: o.state, commissionNotionalTotalCollected: cash(o.fee), avgPx: px(o.cum ? o.sum / o.cum : 0), insert_time_ms: String(o.at), create_time_ms: String(o.at), last_transact_time_ms: String(Date.now()) });
   const page = (l, u) => { const c = +(u.searchParams.get('cursor') || 0), k = +(u.searchParams.get('limit') || 100); return [l.slice(c, c + k), { nextCursor: c + k < l.length ? String(c + k) : '', eof: c + k >= l.length }]; };
 
+  const copy = {}, book = (b) => JSON.stringify({ marketData: { bids: levels(b.bids), offers: levels(b.asks), state: b.state, stats: { lastTradePx: px(b.last), lastTradeQty: qty(b.lastQty), sharesTraded: qty(b.shares), notionalTraded: px(1e4) } } });
   const srv = http.createServer(async (q, r) => {
     const u = new URL(q.url, 'http://x'), path = u.pathname, t = Date.now(); let m, raw = ''; q.on('error', () => {}); r.on('error', () => {}); try { for await (const c of q) raw += c; } catch { return; }
     const j = (o, s = 200) => { if (r.destroyed) return; r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
@@ -120,8 +116,10 @@ export async function bolsa({ port, pace = 1, from } = {}) {
     if (q.method === 'GET' && (m = /^\/v2\/leagues\/(\w+)\/events/.exec(path))) return j({ events: (E[m[1]] || []).map((e) => ({ ...e, markets: e.markets.map((x) => ({ ...x, bestBidQuote: px(M[x.slug].bids[0]?.p ?? 0), bestAskQuote: px(M[x.slug].asks[0]?.p ?? 1e4) })) })) });
     if (path === '/v1/events') return j({ events: [] });
     if (path === '/v1/price-history') return j({ history: [] });
-    if (m = /^\/v1\/market\/slug\/([\w.-]+)$/.exec(path)) { const b = await load(m[1]); return b ? j({ market: { slug: b.slug, orderPriceMinTickSize: b.tick / 1e4, minimumTradeQty: b.min / 100 } }) : j({}, 404); }
-    if (m = /^\/v1\/markets\/([\w.-]+)\/(book|settlement)/.exec(path)) { const b = M[m[1]]; if (!b) return j({}, 404); if (m[2] === 'settlement') return b.settle == null ? j({}, 404) : j({ settlement: b.settle }); return j({ marketData: { bids: levels(b.bids), offers: levels(b.asks), state: b.state, stats: { lastTradePx: px(b.last), lastTradeQty: qty(b.lastQty), sharesTraded: qty(b.shares), notionalTraded: px(1e4) } } }); }
+    if (m = /^\/v1\/market\/slug\/([\w.-]+)$/.exec(path)) { const b = M[m[1]]; return b ? j({ market: { slug: b.slug, orderPriceMinTickSize: b.tick / 1e4, minimumTradeQty: b.min / 100 } }) : j({}, 404); }
+    if (X.few && path.startsWith('/v1/markets/') && seen.filter((x) => x.t > t - 1e4 * pace && x.path.startsWith('/v1/markets/')).length > X.few) { X.refused++; r.writeHead(429, { 'content-type': 'text/plain', 'retry-after': '10' }); return r.end('error code: 1015\n'); }
+    if (X.copies && (m = /^\/v1\/markets\/([\w.-]+)\/book/.exec(path)) && M[m[1]]) { const old = copy[m[1]], c = old && t - old.t < X.copies * 1000 * pace ? old : (copy[m[1]] = { t, body: book(M[m[1]]) }); r.writeHead(200, { 'content-type': 'application/json', age: Math.floor((t - c.t) / 1000 / pace), 'cache-control': `public, max-age=${X.copies}` }); return r.end(c.body); }
+    if (m = /^\/v1\/markets\/([\w.-]+)\/(book|settlement)/.exec(path)) { const b = M[m[1]]; if (!b) return j({}, 404); if (m[2] === 'settlement') return b.settle == null ? j({}, 404) : j({ settlement: b.settle }); r.writeHead(200, { 'content-type': 'application/json' }); return r.end(book(b)); }
 
     /* what needs a key */
     const h = q.headers, a = A[h['x-pm-access-key']], ts = h['x-pm-timestamp'], kind = /cancel$/.test(path) ? 'cancel' : path === '/v1/orders' && q.method === 'POST' ? 'order' : /^\/v2\/order\//.test(path) ? 'look' : path === '/v2/orders/open' ? 'line' : /balances$/.test(path) ? 'money' : /positions$/.test(path) ? 'held' : /activities$/.test(path) ? 'trades' : null;
@@ -137,7 +135,7 @@ export async function bolsa({ port, pace = 1, from } = {}) {
     if (w?.late) await new Promise((x) => setTimeout(x, w.late));
     if (typeof w === 'number') return j({ status: w, message: w === 429 ? 'Too Many Requests' : 'Service Unavailable' }, w);
     if (w === 'aborted') return j({ code: 10, message: 'ABORTED' }, 409);
-    if (kind === 'order') { await load(b.marketSlug); out = create(a, b, h, w?.fill); }
+    if (kind === 'order') { out = create(a, b, h, w?.fill); }
     else if (kind === 'cancel') { const o = O[/^\/v1\/order\/([^/]+)\/cancel$/.exec(path)?.[1]]; if (!o || o.a !== a) out = { s: 404, d: { message: 'order not found' } }; else if (b?.marketSlug !== o.slug) { fault('canceling without the market'); out = { s: 400, d: {} }; } else { if (!o.key.startsWith('wc-')) fault('canceling someone’s own order'); if (w?.fill) walk(o.slug, o.side === 'BID' ? 'ASK' : 'BID', o.p, M[o.slug][o.side === 'BID' ? 'bids' : 'asks'].filter((x) => !x.o && (o.side === 'BID' ? x.p >= o.p : x.p <= o.p)).reduce((s, x) => s + x.q, 0) + Q(w.fill), null); out = open(o) ? (leave(o, 'CANCELED'), { s: 200, d: {} }) : { s: 400, d: { message: 'order is not open' } }; } }
     else if (kind === 'look') { const o = O[path.slice(10)]; out = o && o.a === a ? { s: 200, d: { order: show(o) } } : { s: 404, d: { message: 'order not found' } }; }
     else if (kind === 'line') out = { s: 200, d: { orders: of(a).filter(open).map(show) } };
@@ -152,10 +150,4 @@ export async function bolsa({ port, pace = 1, from } = {}) {
   });
   srv.on('clientError', (_, s) => s.destroy()); await new Promise((r) => srv.listen(port, '127.0.0.1', r)); X.close = () => { srv.closeAllConnections(); srv.close(); };
   return X;
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const port = +process.argv[2] || 18956, X = await bolsa({ port, from: process.argv[3] }), a = X.account(200);
-  console.log(`made-up exchange on ${port}. A made-up key that only works here:\n${a.id}\n${a.secret}`);
-  setInterval(() => { for (const f of X.faults.splice(0)) console.log('FAULT', f); }, 1000);
 }
