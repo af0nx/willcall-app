@@ -1,0 +1,35 @@
+[package]
+name = "willcall"
+version = "0.1.0"
+edition = "2024"
+description = "Bet on Polymarket US from your own computer, with your own key, and let your agents help."
+publish = false
+license-file = "LICENSE.md"
+repository = "https://github.com/af0nx/willcall-app"
+
+[features]
+# Only for the tests in tests/: talks to a made-up exchange on this computer and keeps secrets in a plain file.
+# A build with this can't reach the real exchange, and a build without it can't be told to use another address.
+rehearsal = []
+
+[dependencies]
+aws-lc-rs = "1.20.0"
+axum = "0.8.9"
+base64 = "0.23.1"
+getrandom = "0.4.4"
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+maud = "0.28.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "json", "http2"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "sync", "signal"] }
+zeroize = "1.9.2"
+
+[profile.release]
+strip = true
+lto = "thin"
+
+# Quick builds for tests: a little optimized, compiled in pieces.
+[profile.dev]
+opt-level = 1
+debug = 0

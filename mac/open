@@ -1,0 +1,3 @@
+#!/bin/sh
+# A Mac doesn't start an app that's already running. This starts willcall and leaves, so pressing the icon again always brings the page back.
+nohup "$(dirname "$0")/willcall" >/dev/null 2>&1 &

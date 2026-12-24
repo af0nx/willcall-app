@@ -1,0 +1,25 @@
+// The app people get, before real money opens: practice money in the real market, and no way to give it a key or send an order.
+// It uses the real public prices, so it needs the internet. Close Willcall first. Every connection it makes goes through a counter here, so we see who it talks to.
+// Usage: cargo build && node tests/closed.mjs
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import net from 'node:net';
+const BIN = process.env.BIN || 'target/debug/willcall', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-')), talked = [], sleep = (t) => new Promise((r) => setTimeout(r, t));
+// A proxy that passes everything on and writes down where to. What's said stays encrypted.
+const proxy = http.createServer((q, r) => { talked.push(q.url); r.writeHead(502); r.end(); }).on('connect', (q, s, head) => { talked.push(q.url); const [h, p] = q.url.split(':'), o = net.connect(+p, h, () => { s.write('HTTP/1.1 200 OK\r\n\r\n'); o.write(head); o.pipe(s); s.pipe(o); }); o.on('error', () => s.destroy()); s.on('error', () => o.destroy()); }); await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+const via = `http://127.0.0.1:${proxy.address().port}`, env = { ...process.env, XDG_DATA_HOME: dir, HOME: dir, LOCALAPPDATA: dir, EXCHANGE: 'http://127.0.0.1:9', PORT: '9', HTTPS_PROXY: via, HTTP_PROXY: via, https_proxy: via, http_proxy: via, ALL_PROXY: '', NO_PROXY: '', no_proxy: '' }, site = 'http://127.0.0.1:8947';
+let bad = 0; const is = (w, c, x) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${w}${c ? '' : ' -> ' + JSON.stringify(x)?.slice(0, 400)}`); bad += !c; };
+const find = (d, n) => fs.readdirSync(d, { recursive: true }).map(String).find((f) => path.basename(f) === n), p = spawn(BIN, ['--quiet'], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+try {
+  for (let i = 0; i < 100 && !(await fetch(site).catch(() => 0)); i++) await sleep(100);
+  const l = JSON.parse(fs.readFileSync(path.join(dir, find(dir, 'local.json')))), t = (await (await fetch(site + '/launch', { method: 'POST', headers: { authorization: 'Bearer ' + l.launch } })).json()).go, cookie = (await fetch(t.replace('localhost', '127.0.0.1'), { redirect: 'manual' })).headers.getSetCookie()[0].split(';')[0], home = async () => (await fetch(site, { headers: { cookie } })).text();
+  const post = async (u, b = {}) => { const r = await fetch(`${site}/api/${u}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify(b) }); return { s: r.status, ...(await r.json().catch(() => ({}))) }; };
+  is('its address can’t be changed from outside', t.startsWith('http://localhost:8947/'), t); const page = await home(); is('it opens with practice money', /10,000/.test(page) && /real prices/.test(page), page); is('says real money isn’t open', /isn’t open/.test(page), page); is('and asks for no key', !/<input[^>]*secret/i.test(page));
+  for (const u of ['connect', 'disconnect', 'state', 'passkey/new', 'passkey/add']) { const r = await post(u); is(`there’s no ${u}`, r.s === 404, r); }
+  const use = async (name, a = {}) => (await (await fetch(site + '/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + l.agent, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) })).json());
+  // The next games anywhere, and one that has both sides for sale.
+  const m = (await use('find_markets')).result, ids = [...m.content[0].text.matchAll(/^- (.+)\n\s+(.+?) [\d.]+¢, .*Market: (\S+)/gm)]; is('an agent finds real markets', ids.length, m); let id, pick, r;
+  for (const x of ids.slice(0, 6)) { r = (await use('practice_bet', { market: x[3], pick: x[2], amount_usd: 20, how: 'now' })).result; if (!r.isError && /Bought/.test(r.content[0].text)) { [id, pick] = [x[3], x[2]]; break; } }
+  is('and bets practice money at the real price', id, r); console.log('     ' + r?.content[0].text); r = (await use('my_account')).result; is('the account shows it', /Practice money[\s\S]*Bet: /.test(r.content[0].text), r); console.log('     ' + r.content[0].text.split('\n')[0]);
+  const x = await use('suggest_bet', { market: id, pick, amount_usd: 5, how: 'now' }); is('there’s nothing for real money', x.error?.code === -32602, x); r = (await use('practice_cash_out', { market: id, pick })).result; is('it cashes out', /Sold/.test(r.content[0].text), r); console.log('     ' + r.content[0].text);
+  is('no account and no key on disk', !find(dir, 'account.json') && !find(dir, 'doors.json')?.includes('vault') && find(dir, 'practice.json')); const who = [...new Set(talked)]; is('it only ever talked to Polymarket’s public prices', who.length === 1 && who[0] === 'gateway.polymarket.us:443', who); console.log('     ' + who);
+} catch (x) { is('it ran', false, x.stack); } finally { p.kill(); proxy.closeAllConnections?.(); proxy.close(); await sleep(300); fs.rmSync(dir, { recursive: true, force: true }); }
+process.exit(bad ? 1 : 0);

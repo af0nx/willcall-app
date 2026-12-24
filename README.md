@@ -1,0 +1,88 @@
+# Willcall
+
+Practice betting on [Polymarket US](https://polymarket.us) with live prices and made-up money, by yourself or with your agents. It runs on your own computer, and there’s nothing to sign up for.
+
+> **Real money isn’t open yet.** There’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
+
+Willcall is not made by, run by or endorsed by Polymarket.
+
+## What it does
+
+- **$10,000 to practice with.** Real games, real prices, the real fee. Nothing you do reaches Polymarket.
+- **Buys now, or waits in line.** Buying right away has Polymarket’s fee. Waiting in line at your price has none, but your turn may not come. Practice keeps your place behind everyone who’s really there, and tells you what waiting saved and what it missed.
+- **Lets your agents play.** Claude, Codex, Cursor and others can read the markets and bet with the practice money.
+- **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md).
+- **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
+
+It’s one small program. It opens a page in your browser and only answers to your own computer. It talks to Polymarket US for prices, to your own maker if you add one, and to nobody else: no account with us, no tracking.
+
+### How practice decides who gets filled
+
+It sees the same prices and totals as everyone, not who traded with whom. An order in line starts behind all the shares already waiting at its price or better. It fills when that many have traded there, when someone sells at its price, or when the price goes through it. If that leaves doubt, it doesn’t fill.
+
+Two things look better than they’d be. Real orders move the market and practice ones don’t, so big orders fill too easily. And in practice nobody reacts to you. While Willcall is closed, nobody keeps your place in line.
+
+### When real money opens
+
+The code for it is here, tested against a made-up exchange, and switched off in [`src/place.rs`](src/place.rs). It asks you before every order and wants your face, finger or screen lock. It never sends an order twice, even after a crash. It doesn’t send new bets your state doesn’t allow ([`src/states.rs`](src/states.rs)). Agents can only suggest.
+
+## Connect an agent
+
+Open Willcall, go to **Your agents** and copy the line for yours. For Claude Code it looks like this:
+
+    claude mcp add --scope user willcall -- /path/to/willcall mcp
+
+It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and runs on your computer: Claude Desktop, Codex, Cursor and others.
+
+| Tool | What it does |
+| --- | --- |
+| `find_markets` | Finds games and questions, with their prices |
+| `market_details` | One market: prices, fees, who else waits, and its rules |
+| `my_account` | Your practice money, bets, orders and limits, and how it’s going |
+| `practice_bet` | Bets practice money: buy now, wait in line, or let your maker wait |
+| `practice_cash_out` | Sells a practice bet |
+| `leave_line` | Takes a waiting order out |
+| `stop_everything` | Takes every order out and turns betting off |
+
+No tool changes a limit or your maker. What an agent reads here goes to the company that runs it. With real money the two practice tools won’t exist: an agent can only write an idea on your page, and you say yes or no.
+
+Something to ask: *“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”*
+
+## Get it
+
+There are no downloads yet. When there are, they’ll be on this repository’s **Releases** page, for Mac, Windows and Linux. Each one is built by GitHub from this code, and you can check that yourself:
+
+    gh attestation verify willcall-mac.zip --repo af0nx/willcall-app
+
+To build it now, you need [Rust](https://rustup.rs):
+
+    cargo build --release
+    target/release/willcall
+
+To take it off, delete the program and its folder: `~/.local/share/willcall` on Linux, `~/Library/Application Support/Willcall` on a Mac, `%LOCALAPPDATA%\Willcall` on Windows.
+
+## Change it
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says where things are, and how to run the app on a made-up exchange where prices move all the time. [SECURITY.md](SECURITY.md) says what protects you, and what doesn’t.
+
+## Tests
+
+    cargo test
+    cargo build --features rehearsal --target-dir target/rehearsal
+    node tests/rehearsal.mjs                          # the whole app against a made-up exchange
+    CHROME=/path/to/chrome node tests/browser.mjs     # the same, in a real browser with a made-up passkey
+    cargo build && node tests/closed.mjs              # the normal app: no key, no order, and it only talks to the public prices
+
+A build with `rehearsal` can only talk to your own computer. A normal build has Polymarket’s address inside, and no setting changes it.
+
+## Betting can cost you money
+
+Practice money can’t be won or lost, and doing well with it doesn’t mean you’d do well with yours. With real money you can lose everything you bet. Nothing here is advice. If it stops being fun, call or text 1-800-GAMBLER.
+
+## What you can do with this code
+
+You can read it, use it, change it and share it, for free. You can bet with it and keep what you win.
+
+You can’t sell it, or use it to offer something that competes with Willcall, even for free. The terms are the [PolyForm Shield License](LICENSE.md), and they’re what counts, not this summary.
+
+The fonts are Big Shoulders and Public Sans, under the SIL Open Font License. See [`licenses`](licenses).

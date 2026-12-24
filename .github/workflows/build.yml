@@ -1,0 +1,70 @@
+name: Build
+# Every change is tested on the three systems. A tag like v0.1.0 also makes a draft release, which a person looks at and publishes.
+on:
+  push: { branches: [main], tags: ['v*'] }
+  pull_request:
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: always }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked
+      - name: The password store of this system
+        if: runner.os != 'Linux'
+        run: cargo test --locked -- --ignored
+      - name: The whole app against a made-up exchange
+        run: cargo build --locked --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs
+      - name: Real money is closed in the app people get
+        run: cargo build --locked && node tests/closed.mjs
+  package:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    strategy: { matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions: { contents: read, id-token: write, attestations: write }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && mkdir out
+      - name: The tag and the version are the same
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - run: node licenses/collect.mjs > licenses/LIBRARIES.txt && rm licenses/collect.mjs
+      - if: runner.os == 'Linux'
+        run: cargo build --release --locked && cp -r licenses LICENSE.md README.md target/release/ && tar -C target/release -czf out/willcall-linux-x86_64.tar.gz willcall licenses LICENSE.md README.md
+      - if: runner.os == 'Windows'
+        run: cargo build --release --locked && mkdir Willcall && cp -r target/release/willcall.exe licenses LICENSE.md README.md Willcall/ && 7z a out/willcall-windows-x86_64.zip Willcall
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          for t in x86_64 aarch64; do cargo build --release --locked --target $t-apple-darwin; done
+          app=Willcall.app/Contents; mkdir -p $app/MacOS $app/Resources
+          lipo -create -output $app/MacOS/willcall target/{x86_64,aarch64}-apple-darwin/release/willcall
+          cp mac/open $app/MacOS/open; cp -r licenses LICENSE.md $app/Resources/
+          sed "s/VERSION/${GITHUB_REF_NAME#v}/" mac/Info.plist > $app/Info.plist
+          sips -z 256 256 src/ui/icon-192.png --out icon.png && sips -s format icns icon.png --out $app/Resources/icon.icns
+          # Signed only for itself. A Mac warns about it until there's an Apple certificate.
+          codesign --force -s - $app/MacOS/willcall && codesign --force -s - Willcall.app
+          ditto -c -k --keepParent Willcall.app out/willcall-mac.zip
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: 'out/*' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'willcall-${{ runner.os }}', path: out/ }
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: out, merge-multiple: true }
+      - run: cd out && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * --draft --title "Willcall ${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
+        env: { GH_TOKEN: '${{ github.token }}' }
