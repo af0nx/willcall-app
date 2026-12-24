@@ -1,6 +1,6 @@
 [package]
 name = "willcall"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Bet on Polymarket US from your own computer, with your own key, and let your agents help."
 publish = false

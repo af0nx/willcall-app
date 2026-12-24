@@ -53,6 +53,8 @@ jobs:
       - name: The tag and the version are the same
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
       - run: node licenses/collect.mjs > licenses/LIBRARIES.txt && rm licenses/collect.mjs
+      - name: Links in the README also work outside GitHub
+        run: node -e 'const fs = require("fs"), at = `https://github.com/${process.env.GITHUB_REPOSITORY}/blob/${process.env.GITHUB_REF_NAME}/`; fs.writeFileSync("README.md", fs.readFileSync("README.md", "utf8").replace(/\]\((?!https?:|#)([^)]+)\)/g, (_, to) => `](${at}${to})`))'
       - if: runner.os == 'Linux'
         run: cargo build --release --locked && cp -r licenses LICENSE.md README.md target/release/ && tar -C target/release -czf out/willcall-linux-x86_64.tar.gz willcall licenses LICENSE.md README.md
       - if: runner.os == 'Windows'

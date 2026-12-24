@@ -12,8 +12,7 @@ Willcall is not made by, run by or endorsed by Polymarket.
 
 ## Get it
 
-<!-- When the first release is out, change the next line to: **[Download it](https://github.com/af0nx/willcall-app/releases/latest)** for Mac, Windows or Linux, and see [how to open it](docs/DOWNLOAD.md), because your computer will warn you. -->
-There are no downloads yet. When there are, they’ll be on this repository’s **Releases** page for Mac, Windows and Linux, and [this is how to open and check them](docs/DOWNLOAD.md).
+**[Download it](https://github.com/af0nx/willcall-app/releases)** for Mac, Windows or Linux. If that page is empty, the first version isn’t out yet. Your computer will warn you when you open it: [here’s why, and how to check the file](docs/DOWNLOAD.md).
 
 To build it yourself, install [Rust](https://rustup.rs) (on Windows, say yes when it offers Microsoft’s build tools). Then, in a terminal, in the folder with this code:
 
