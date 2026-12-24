@@ -23,6 +23,8 @@ jobs:
         run: cargo build --locked --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs
       - name: Real money is closed in the app people get
         run: cargo build --locked && node tests/closed.mjs
+      - name: The lab, and every maker in examples
+        run: node tests/lab.mjs && BIN=target/debug/willcall node examples/table.mjs --games 60
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
