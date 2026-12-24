@@ -14,6 +14,8 @@ That keeps honest agents apart. It doesn’t hold one that you let run any comma
 
 The reason an agent gives for a bet is its own text. It’s shown in quotes, kept on your computer, and read by any agent that uses that same account.
 
+The notebook is the one place with something about your real bets: what you or an agent wrote down. It’s in `notebook.json`, and the prices you’re waiting for are in `alerts.json`, both in the app’s folder, which only your user can read. They aren’t encrypted, and they’re sent nowhere: Polymarket only sees that someone asked for a public price. An agent connected to your own account can read the notebook and add to it, and what it reads goes to the company that runs it. It can’t change or remove anything there, and what it adds has its name. An agent with an account of its own can’t see it.
+
 If you add your own maker, Willcall tells it which market you want, how many shares and up to what price. It never gets your balance or a key. It can only name a price, and the app never goes over your most.
 
 ## Where your key is

@@ -44,7 +44,8 @@ pub async fn games(e: &App, a: &Real, new: bool, now: i64) -> Html {
         }
         p { a href="/markets" { "All games and markets" } }
     }
-    @if new { section.stack { h2 { "Or let someone else bet" } div.side-by {
+    @if new { section.stack { div { h2 { "Already bet on Polymarket?" } p { "Write your own bets down, and see what they really make after fees, if you buy at good prices, and how much is luck. Willcall can’t touch them." } } div { a.btn href="/notebook" { "Open your notebook" } } }
+    section.stack { h2 { "Or let someone else bet" } div.side-by {
         div.stack.tight { h3.mid { "Your agents" } p { "Give Claude, Codex or your own script $10,000 each, and see who does best." } div { a.btn href="/agents" { "Connect an agent" } } }
         div.stack.tight { h3.mid { "A maker" } p { "It waits in line for a better price, and moves your order while the market moves. One comes with the app, and yours can be twenty lines of code." } div { a.btn href="/makers" { "See how" } } }
     } } } }
@@ -65,19 +66,20 @@ struct News { title: String, body: Html }
 /// How one bet ended, in a word.
 fn how(paid: f64) -> &'static str { if paid > 0.995 { "won" } else if paid < 0.005 { "lost" } else { "ended" } }
 fn signed(x: f64) -> String { format!("{}{}", if x > 0.004 { "+" } else { "" }, money(x)) }
-fn news(a: &Real, others: &[(String, String, Real)], since: i64, now: i64) -> Option<News> {
+fn news(a: &Real, notes: &[crate::results::Past], others: &[(String, String, Real)], since: i64, now: i64) -> Option<News> {
     // What they sold themselves is no news.
     let over = |a: &Real| a.history.past.iter().rev().filter(|p| p.end > since && p.paid.is_some()).cloned().collect::<Vec<_>>();
     let l = over(a);
     // Neither is an order they took out.
     let line: Vec<_> = a.orders.iter().filter(|o| o.waits() && o.end.is_some_and(|t| t > since) && (o.got.shares > 0.005 || !o.quit.as_deref().is_some_and(|q| q.starts_with("You ")))).collect();
     let rest: Vec<_> = others.iter().map(|(id, name, a)| (id, name, over(a))).filter(|x| !x.2.is_empty()).collect();
-    if l.is_empty() && line.is_empty() && rest.is_empty() { return None }
+    if l.is_empty() && line.is_empty() && rest.is_empty() && notes.is_empty() { return None }
     let made: f64 = l.iter().map(|p| p.tale.made()).sum();
     let title = match l.as_slice() { [] => "Since you last looked".into(), [p] => format!("{} {}: {}", p.pick, how(p.paid.unwrap_or(0.0)), signed(made)), _ => format!("{} bets ended: {}", l.len(), signed(made)) };
     Some(News { title, body: html! { section.tint.stack aria-label="Since you last looked" {
         ul.list { @for p in l.iter().take(6) { li.split { div { b { (p.pick) " " (how(p.paid.unwrap_or(0.0))) } " " span.mut.sm { (p.title) ", " (stamp(p.end, now)) } p.sm { "Your " (count(p.tale.shares)) " shares cost " (money(p.tale.spent)) " and paid " (money(p.tale.back)) "." } } b.nb { (gain(p.tale.made())) } } }
             @for o in line.iter().take(6) { li { b { (o.to.pick) } " " span.mut.sm { (o.to.title) ", in line" } p.sm { (o.note) } } }
+            @for p in notes.iter().rev().take(6) { li.split { div { b { (p.pick) " " (how(p.paid.unwrap_or(0.0))) } " " span.mut.sm { (p.title) ", real money from " a href="/notebook" { "your notebook" } } p.sm { "Your " (count(p.tale.shares)) " shares cost " (money(p.tale.spent)) " and paid " (money(p.tale.back)) "." } } b.nb { (gain(p.tale.made())) } } }
             @for (id, name, l) in &rest { @let made: f64 = l.iter().map(|p| p.tale.made()).sum(); li.split { div { b { (name) } p.sm { (l.len()) (if l.len() == 1 { " bet" } else { " bets" }) " ended. " a href={ "/results/" (id) } { "See them" } } } b.nb { (gain(made)) } } } }
         @if l.len() > 6 || line.len() > 6 { p.sm { "The rest are in " a href="/results" { "your results" } "." } }
         div { button.btn.small type="button" data-do="/api/seen" { "Got it" } }
@@ -87,7 +89,7 @@ fn news(a: &Real, others: &[(String, String, Real)], since: i64, now: i64) -> Op
 pub fn back(e: &App, a: &Real, now: i64) -> (String, Html) {
     let seats = lock(&e.players).seats.clone();
     let others: Vec<_> = seats.iter().map(|(p, a)| (p.id.clone(), p.name.clone(), a.see())).collect();
-    news(a, &others, seen(), now).map_or(("Practice".into(), html! {}), |n| (n.title, n.body))
+    news(a, &e.notes.ended(seen()), &others, seen(), now).map_or(("Practice".into(), html! {}), |n| (n.title, n.body))
 }
 
 /* ---------- when something is wrong ---------- */
@@ -116,14 +118,14 @@ mod tests {
     }
     #[test]
     fn last_night_comes_first() {
-        let title = |a: &Real, since| news(a, &[], since, NOW).map(|n| n.title);
+        let title = |a: &Real, since| news(a, &[], &[], since, NOW).map(|n| n.title);
         assert_eq!(title(&account(&[(NOW + 5, Some(1.0), 100.0)]), NOW).as_deref(), Some("Hornets won: +$60"));
         assert_eq!(title(&account(&[(NOW + 5, Some(0.0), 0.0)]), NOW).as_deref(), Some("Hornets lost: −$40"));
         assert_eq!(title(&account(&[(NOW + 5, Some(0.0), 0.0), (NOW + 6, Some(1.0), 100.0)]), NOW).as_deref(), Some("2 bets ended: +$20"));
         // Seen already, and what they cashed out themselves.
         assert_eq!((title(&account(&[(NOW - 5, Some(1.0), 100.0)]), NOW), title(&account(&[(NOW + 5, None, 60.0)]), NOW)), (None, None));
         // An agent's bets don't count as theirs.
-        let n = news(&account(&[]), &[("scout".into(), "Scout".into(), account(&[(NOW + 5, Some(1.0), 100.0)]))], NOW, NOW).unwrap();
+        let n = news(&account(&[]), &[], &[("scout".into(), "Scout".into(), account(&[(NOW + 5, Some(1.0), 100.0)]))], NOW, NOW).unwrap();
         assert!(n.title == "Since you last looked" && n.body.into_string().contains("/results/scout"));
     }
     #[test]

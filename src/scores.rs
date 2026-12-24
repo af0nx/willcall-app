@@ -1,25 +1,27 @@
 //! The scoreboard and the results of each practice account: what every bet did, what the agent said about it, and how much of it luck could explain.
-use crate::{market::lock, office::App, orders::{Bet, Limits, Real, cents, count, money}, pages::{gain, oops, shell, stamp, stranger}, place, players, practice::START, results::{ENOUGH, Past, Said, Tale, Verdict, Word, often, random, verdict}, time};
+use crate::{market::lock, office::App, orders::{Bet, Limits, Real, cents, count, money}, pages::{gain, oops, shell, stamp, stranger}, place, players, practice::START, start::{Beat, beat, told as against}, results::{ENOUGH, Past, Said, Tale, Verdict, Word, often, random, verdict}, time};
 use axum::{Router, extract::{Path, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use std::sync::Arc;
 
 /* ---------- the numbers ---------- */
-struct Score { acc: Real, worth: f64, v: Verdict }
+struct Score { acc: Real, worth: f64, v: Verdict, /* against the price when games started, and among how many accounts */ b: Beat, tries: usize }
 /// `tries`: how many accounts are being compared.
 fn score(e: &App, acc: Real, tries: usize) -> Score {
     let h = &acc.history;
     let key = (h.n, h.past.last().map_or(0, |p| p.end));
     // Chance only plays again when another bet ends.
-    let dice = { let mut d = lock(&e.dice); if d.0 != key || d.1.is_empty() { *d = (key, Arc::new(random(&h.past))) } d.1.clone() };
+    let dice = { let mut d = lock(&e.dice); if d.0 != key || d.1.0.is_empty() { *d = (key, Arc::new((random(&h.past), beat(&h.past)))) } d.1.clone() };
     let down = acc.bets.iter().map(|b| b.cost - acc.price(&b.to.slug, b.to.long).map_or(b.cost, |p| p * b.shares)).sum();
-    let v = verdict(&h.past, &dice, down, tries);
-    Score { worth: acc.worth().unwrap_or(START), v, acc }
+    let v = verdict(&h.past, &dice.0, down, tries);
+    Score { worth: acc.worth().unwrap_or(START), v, acc, b: dice.1.clone(), tries }
 }
 /// Every account that finished a bet, and every one that was started over or removed after it did.
 fn tries(e: &App, own: &Real) -> usize { let l = lock(&e.players); (own.history.n > 0) as usize + l.seats.iter().filter(|x| x.1.see().history.n > 0).count() + l.again }
+/// The person's own practice, to put next to their real bets.
+pub fn own(e: &App) -> (Verdict, Beat) { let a = e.see(); let n = tries(e, &a); let s = score(e, a, n); (s.v, s.b) }
 /// In a few words, and why.
-fn words(v: &Verdict) -> (&'static str, String) {
+pub fn words(v: &Verdict) -> (&'static str, String) {
     let same = format!("Picking at random at the same prices does this well {}.", often(v.luck));
     match v.word { Word::Early => ("Too early to say", format!("{} of the {ENOUGH} finished games it takes.", v.games)), Word::Behind => ("Behind so far", same), Word::Luck => ("Could be luck", same), Word::More => ("More than luck, so far", same) }
 }
@@ -33,20 +35,22 @@ pub fn told(e: &App, n: usize) -> String {
     let mut o = vec![format!("Practice money. Started with {}, now {}: {}{}. {} finished, in {}. Fees paid: {}. Worst fall from a high point: {}.", money(START), money(s.worth), if s.worth < START { "down " } else { "up " }, money((s.worth - START).abs()), some(h.n, "bet"), some(s.v.games, "game"), money(h.fees), money(h.fall))];
     if a.waited.asked > 0.0 { o.push(format!("Waiting in line: {} of {} shares came, and they cost {} {} than buying right away.", count(a.waited.got), count(a.waited.asked), money(a.waited.saved.abs()), if a.waited.saved < 0.0 { "more" } else { "less" })) }
     o.push(if s.v.word == Word::Early { format!("Too early to say if this is skill: it takes {ENOUGH} finished games.") } else { format!("Picking at random at the same prices does this well {}.", often(s.v.luck)) });
+    if h.n > 0 { o.push(format!("Against the last price: {} {}{}", s.b.says("you"), s.b.luck(s.tries), s.b.out().map_or(String::new(), |x| format!(" {x}")))) }
     if h.past.is_empty() { o.push("No bet has finished yet. my_account shows the open ones.".into()) }
-    for p in h.past.iter().rev().take(n) { o.push(format!("- {}, {} ({}): {} shares, {}, cost {}, got {} back, fees of {} included, {}{}.{}", time::date(p.end), p.pick, p.title, count(p.tale.shares), paid(&p.tale), money(p.tale.spent), money(p.tale.back), money(p.tale.fee), if p.tale.made() < 0.0 { "lost " } else { "made " }, money(p.tale.made().abs()), p.tale.said.iter().filter(|x| !x.why.is_empty()).map(|x| format!(" Reason to {}: “{}”", if x.sold { "sell" } else { "buy" }, x.why)).collect::<String>())) }
+    for p in h.past.iter().rev().take(n) { o.push(format!("- {}, {} ({}): {} shares, {}, cost {}, got {} back, fees of {} included, {}{}.{}{}", time::date(p.end), p.pick, p.title, count(p.tale.shares), paid(&p.tale), money(p.tale.spent), money(p.tale.back), money(p.tale.fee), if p.tale.made() < 0.0 { "lost " } else { "made " }, money(p.tale.made().abs()), against(&p.tale, "You").map_or(String::new(), |x| format!(" {x}")), p.tale.said.iter().filter(|x| !x.why.is_empty()).map(|x| format!(" Reason to {}: “{}”", if x.sold { "sell" } else { "buy" }, x.why)).collect::<String>())) }
     o.join("\n")
 }
 
 /* ---------- a file to take away ---------- */
 /// Text for a spreadsheet, that can't turn into a formula.
-fn cell(s: &str) -> String { let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.into() }; format!("\"{}\"", s.replace('"', "\"\"")) }
-fn day(t: i64) -> String { let d = time::et(t); format!("{}-{:02}-{:02} {:02}:{:02}", d.y, d.m, d.d, d.h, d.min) }
+pub fn cell(s: &str) -> String { let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.into() }; format!("\"{}\"", s.replace('"', "\"\"")) }
+pub fn day(t: i64) -> String { let d = time::et(t); format!("{}-{:02}-{:02} {:02}:{:02}", d.y, d.m, d.d, d.h, d.min) }
 fn csv(a: &Real) -> String {
-    let mut o = String::from("\u{feff}bought (New York time),ended (New York time),market,pick,how,shares,paid with fees,of that and of selling: fees,got back,result,saved by waiting,how it ended,reason to buy,reason to sell,agent\r\n");
+    let mut o = String::from("\u{feff}bought (New York time),ended (New York time),market,pick,how,shares,paid with fees,of that and of selling: fees,got back,result,saved by waiting,how it ended,reason to buy,reason to sell,agent,paid a share with fees,price when the game started,no such price because it\r\n");
     let why = |t: &Tale, sold: bool| cell(&t.said.iter().filter(|x| x.sold == sold && !x.why.is_empty()).map(|x| x.why.as_str()).collect::<Vec<_>>().join(" / "));
     let by = |t: &Tale| { let mut l: Vec<&str> = t.said.iter().map(|x| x.by.as_str()).collect(); l.dedup(); cell(&l.join(", ")) };
-    let mut row = |at: i64, ended: String, title: &str, pick: &str, t: &Tale, made: String, how: &str| o += &format!("{},{ended},{},{},{},{:.2},{:.2},{:.2},{:.2},{made},{:.2},{how},{},{},{}\r\n", day(at), cell(title), cell(pick), paid(t), t.shares, t.spent, t.fee, t.back, t.saved, why(t, false), why(t, true), by(t));
+    let kick = |t: &Tale, open: bool| format!("{:.4},{},{}", if t.shares > 0.0 { t.spent / t.shares } else { 0.0 }, t.kick.price().filter(|_| !open).map_or(String::new(), |p| format!("{p:.4}")), cell(if open { "" } else { t.kick.why().map_or("", |g| g.why()) }));
+    let mut row = |at: i64, ended: String, title: &str, pick: &str, t: &Tale, made: String, how: &str| o += &format!("{},{ended},{},{},{},{:.2},{:.2},{:.2},{:.2},{made},{:.2},{how},{},{},{},{}\r\n", day(at), cell(title), cell(pick), paid(t), t.shares, t.spent, t.fee, t.back, t.saved, why(t, false), why(t, true), by(t), kick(t, how == "still open"));
     for p in &a.history.past { row(p.at, day(p.end), &p.title, &p.pick, &p.tale, format!("{:.2}", p.tale.made()), end(p)) }
     for b in &a.bets { row(b.at, String::new(), &b.to.title, &b.to.pick, &b.tale, String::new(), "still open") }
     o
@@ -81,6 +85,7 @@ fn row(name: &str, id: &str, s: &Score, own: bool) -> Html {
         td data-l="Bets finished" { (h.n) @if !s.acc.bets.is_empty() { span.sm.mut { br; (s.acc.bets.len()) " open" } } }
         td data-l="Paid in fees" { (money(h.fees)) }
         td data-l="Saved by waiting" { @if w.asked > 0.0 { (gain(w.saved)) } @else { span.mut { "Hasn’t waited" } } }
+        td data-l="Against the last price" { @if s.b.games > 0 { (points(&s.b)) br; span.sm.mut { (some(s.b.games, "game")) } } @else { span.mut { "Nothing yet" } } }
         td data-l="Worst fall" { (money(h.fall)) }
         td.luck data-l="Skill or luck?" { b { (word) } br; span.sm.mut { (why) } }
     } }
@@ -100,7 +105,7 @@ async fn board(State(e): State<App>, h: HeaderMap) -> Response {
             @else if l.iter().all(|x| x.2.v.word == Word::Early) { "No winner yet. The order below is only the money right now, and it takes " (ENOUGH) " finished games before that says anything." }
             @else if good.is_empty() { "No winner. Luck can explain everyone who’s ahead." }
             @else { (good.join(" and ")) (if good.len() == 1 && good[0] != "You" { " is" } else { " are" }) " doing better than luck easily explains, so far." } } }
-        table.board { thead { tr { @for x in ["", "Money now", "Bets finished", "Paid in fees", "Saved by waiting", "Worst fall", "Skill or luck?"] { th scope="col" { (x) } } } } tbody { @for (name, id, s) in &l { (row(name, id, s, id == "you")) } } }
+        table.board { thead { tr { @for x in ["", "Money now", "Bets finished", "Paid in fees", "Saved by waiting", "Against the last price", "Worst fall", "Skill or luck?"] { th scope="col" { (x) } } } } tbody { @for (name, id, s) in &l { (row(name, id, s, id == "you")) } } }
         (players::invite(&e, false))
         section.stack { h2 { "How we tell skill from luck" }
             p { "We play each account’s finished bets again 4,000 times, with the same prices and shares, and let chance decide every game. If many of those do as well, luck explains the result." }
@@ -109,13 +114,21 @@ async fn board(State(e): State<App>, h: HeaderMap) -> Response {
             p.sm.mut { "Made-up money, real prices. Doing well here doesn’t mean doing well with real money." } }
     } })
 }
+/// 1.2¢ better, in color.
+pub fn points(b: &Beat) -> Html { let x = (b.by * 1000.0).round() / 1000.0; html! { span.up[x > 0.0].down[x < 0.0] { @if x == 0.0 { "The same" } @else { (cents(x.abs())) (if x > 0.0 { " better" } else { " worse" }) } } } }
+/// Did they buy better than the last price? `who`: you or it.
+pub fn bought(b: &Beat, tries: usize, who: &str) -> Html { html! { section.stack #start { h2 { "Against the last price" }
+    @if b.games > 0 { p { (b.says(who)) } p { (b.luck(tries)) } } @else { p { "Did you buy better than the price when the game started? It says how good your bets are long before winning and losing do. " (b.says(who)) } }
+    @if let Some(x) = b.out() { p.sm.mut { (x) } }
+    p.sm.mut { "Buying under the last price is a good sign, and no promise of profit: that price can be wrong too." } } } }
 /// One account by its name in an address, and what to call it.
 fn find(e: &App, id: &str) -> Option<(String, App)> { if id == "you" { return Some(("You".into(), e.clone())) } let (p, a) = lock(&e.players).find(id)?; Some((p.name, a)) }
 fn quote(s: &Said) -> Html { html! { p.sm { @if s.why.is_empty() { span.mut { (s.by) " gave no reason to " (if s.sold { "sell" } else { "buy" }) "." } } @else { "“" (s.why) "” " span.mut { (s.by) @if s.sold { ", when selling" } } } } } }
-fn ended(p: &Past, now: i64) -> Html {
+fn ended(p: &Past, now: i64, who: &str) -> Html {
     let t = &p.tale;
     html! { li.stack.tight { div.split { div { b { (p.pick) } " " span.mut.sm { (p.title) } } b.nb { (gain(t.made())) } }
         p.sm.mut { (stamp(p.end, now)) ": " (end(p)) ". " (count(t.shares)) " shares, " (paid(t)) " for " (money(t.spent)) @if t.fee > 0.004 { ", with " (money(t.fee)) " in fees" } ". " (money(t.back)) " came back." }
+        @if let Some(x) = against(t, who) { p.sm { (x) } }
         @for s in &t.said { (quote(s)) } } }
 }
 fn open(b: &Bet, a: &Real) -> Html { html! { li.stack.tight { div.split { div { b { (b.to.pick) } " " span.mut.sm { (b.to.title) } } @if let Some(p) = a.price(&b.to.slug, b.to.long) { span.nb { "worth about " b { (money(p * b.shares)) } } } }
@@ -139,13 +152,14 @@ async fn results(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> 
             div.stack.wide {
                 section.stack { div { h2 { "Finished bets" } @if h.past.iter().any(|p| !p.tale.said.is_empty()) { p.mut { "The words in quotes are the agent’s, not ours, and not advice." } } }
                     @if h.past.is_empty() { p { "None yet. A bet lands here when its game ends or when it’s sold." } }
-                    ul.list { @for p in h.past.iter().rev().take(30) { (ended(p, now)) } }
-                    @if h.past.len() > 30 { details { summary { "Older" } ul.list { @for p in h.past.iter().rev().skip(30).take(170) { (ended(p, now)) } } } }
+                    ul.list { @for p in h.past.iter().rev().take(30) { (ended(p, now, if own { "You" } else { "It" })) } }
+                    @if h.past.len() > 30 { details { summary { "Older" } ul.list { @for p in h.past.iter().rev().skip(30).take(170) { (ended(p, now, if own { "You" } else { "It" })) } } } }
                     @if h.past.len() > 200 { p.sm.mut { "The older ones are in the CSV" @if h.n > h.past.len() { ", which has the last " (h.past.len()) } "." } }
                     @if let Some(t) = h.before { p.sm.mut { "Bets that ended before " (time::date(t)) " aren’t listed. That version of Willcall didn’t keep them." } } }
             }
             div.stack.wide {
                 section.tint.stack { h2 { (word) } p { (why) } p.sm.mut { "See " a href="/scores" { "how we tell skill from luck" } "." } }
+                (bought(&s.b, s.tries, if own { "you" } else { "it" }))
                 section.stack { h2 { "Buying right away or waiting" }
                     @if now_shares > 0.005 { p { "Right away: " b { (money(h.fees)) } " in fees, buying and selling." } } @else { p { "Nothing bought right away yet." } }
                     @if w.asked > 0.0 { p { "Waiting: no fee. " (count(w.got)) " of " (count(w.asked)) " shares came" @if w.got > 0.0 { ", for " b { (money(w.saved.abs())) (if w.saved < 0.0 { " more" } else { " less" }) } " than buying them right away when asked" } "." } @if w.got < w.asked - 0.005 { p.sm.mut { "The ones that didn’t come are a cost too, and not in that number." } } } @else { p { "Nothing has finished waiting in line yet." } } }
@@ -176,7 +190,7 @@ mod tests {
         tale.say("Claude", "=HYPERLINK(\"http://x\"), they’re rested", false);
         a.history.end(Past { cat: "nba".into(), event: "g".into(), slug: "s".into(), title: "Hornets at Magic".into(), pick: "Hornets".into(), at: 1_798_045_200_000, end: 1_798_056_000_000, paid: Some(1.0), tale });
         let t = csv(&a);
-        assert_eq!(t.lines().nth(1).unwrap(), "2026-12-23 12:00,2026-12-23 15:00,\"Hornets at Magic\",\"Hornets\",bought right away,100.00,41.67,1.67,100.00,58.33,0.00,won,\"'=HYPERLINK(\"\"http://x\"\"), they’re rested\",\"\",\"Claude\"");
-        assert_eq!((t.lines().count(), t.lines().next().unwrap().split(',').count()), (2, 15));
+        assert_eq!(t.lines().nth(1).unwrap(), "2026-12-23 12:00,2026-12-23 15:00,\"Hornets at Magic\",\"Hornets\",bought right away,100.00,41.67,1.67,100.00,58.33,0.00,won,\"'=HYPERLINK(\"\"http://x\"\"), they’re rested\",\"\",\"Claude\",0.4167,,\"from before Willcall kept that price\"");
+        assert_eq!((t.lines().count(), t.lines().next().unwrap().split(',').count()), (2, 18));
     }
 }

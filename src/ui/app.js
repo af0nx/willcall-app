@@ -46,7 +46,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if ('passkey' in b.dataset) act(b, make); else if (b.dataset.copy) navigator.clipboard.writeText(b.dataset.copy).then(() => say('Copied.'), () => say('Select the text and copy it.', true)); else if (b.dataset.do) act(b, () => send(b.dataset.do, body(b)));
 });
-document.addEventListener('submit', (e) => { const f = e.target; if (f.dataset.do) { e.preventDefault(); act(f, () => send(f.dataset.do, body(f))); } });
+document.addEventListener('submit', (e) => { const f = e.target; if (f.dataset.do) { e.preventDefault(); if ('notify' in f.dataset && window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {}); act(f, () => send(f.dataset.do, body(f))); } });
 document.addEventListener('input', (e) => { if (e.target.form?.dataset.do) e.target.form.used = true; });
 
 /* ---------- the money, point by point ---------- */
@@ -71,3 +71,14 @@ async function fresh(now) {
   } catch { last = Date.now(); if (!lost) { main.classList.add('stale'); lost = say('Willcall isn’t answering, so this page is old. If you closed it, open it again.', true, true); } }
 }
 setInterval(() => { const s = +$('#main').dataset.live; if (s && !closed && !document.hidden && Date.now() - last > s * 1000) { last = Date.now(); fresh(); } }, 500);
+
+/* ---------- “Tell me when” ---------- */
+const name = document.title;
+/** At the top of the page, in its title, and once from the browser itself if they allowed it. */
+async function told() {
+  const box = $('#told'); if (!box || closed) return; let l; try { const r = await fetch('/told', { signal: AbortSignal.timeout(8000) }); if (!r.ok) return; l = await r.json(); } catch { return; }
+  const key = l.map((x) => x.id).join(); if (key === box.key) return; box.key = key; document.title = l.length ? `(${l.length}) ${l[0].text}` : name;
+  box.replaceChildren(...l.map((x) => { const p = document.createElement('p'), a = document.createElement('a'), b = document.createElement('button'); a.href = x.go; a.textContent = x.text; b.type = 'button'; b.className = 'btn small'; b.textContent = 'Got it'; b.onclick = () => send(`/api/alerts/${x.id}/remove`, {}).then(told, (e) => say(e.message, true)); p.append(a, b); return p; }));
+  let old = []; try { old = JSON.parse(localStorage.told || '[]'); localStorage.told = JSON.stringify(l.map((x) => x.id)); } catch {} if (window.Notification?.permission === 'granted') for (const x of l) if (!old.includes(x.id)) try { new Notification('Willcall', { body: x.text, tag: x.id }); } catch {}
+}
+told(); setInterval(told, 10000);

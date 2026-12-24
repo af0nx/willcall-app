@@ -1,7 +1,7 @@
 //! A real account, as a plain machine: no network and no clock of its own, so every case can be tested.
 //! The office asks `next` what to do, does it, and comes back with the answer.
 //! An order is written down before it's sent, and once sent, only the exchange's word ends it.
-use crate::{exchange::*, market::{Book, EPS, Event, Line, Res, View}, results::{History, Past, Tale}, states, time as tempo};
+use crate::{exchange::*, market::{Book, EPS, Event, Line, Res, View}, results::{History, Past, Tale}, start::Glance, states, time as tempo};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -209,7 +209,7 @@ impl Real {
         if let Some(w) = self.worth() { self.history.worth(w, c) }
     }
     /// A bet that's over goes to the history.
-    fn close(&mut self, b: Bet, paid: Option<f64>, c: Clock) { if self.practice { self.history.end(Past { cat: b.to.cat, event: b.to.event, slug: b.to.slug, title: b.to.title, pick: b.to.pick, at: b.at, end: c.now, paid, tale: b.tale }) } }
+    fn close(&mut self, mut b: Bet, paid: Option<f64>, c: Clock) { b.tale.kick.end(&b.to, paid, c); if self.practice { self.history.end(Past { cat: b.to.cat, event: b.to.event, slug: b.to.slug, title: b.to.title, pick: b.to.pick, at: b.at, end: c.now, paid, tale: b.tale }) } }
     /// Why a new bet in this category can't be made from where they are. Practice money can go anywhere.
     pub fn refuse(&self, cat: &str) -> Option<String> { if self.practice { None } else { states::refuse(&self.state, cat) } }
     /// Everything there, with bets at what they're worth now.
@@ -457,6 +457,7 @@ impl Real {
             let t = &mut b.tale;
             (t.shares, t.spent, t.fee, t.line, t.saved) = (t.shares + d.shares, t.spent + d.usd + d.fee, t.fee + d.fee, t.line + line.0, t.saved + line.1);
             t.say(&by, &why, false);
+            t.kick.bought(&to, c);
             self.day.won += worth - d.usd - d.fee;
         } else {
             if let Some(b) = k.map(|k| &mut self.bets[k]) {
@@ -603,6 +604,8 @@ impl Real {
     /* ---------- the whole account ---------- */
     /// Markets whose price we need: everything held, and everything that was.
     pub fn slugs(&self, w: &Whole) -> BTreeSet<String> { w.held.iter().map(|h| h.of.slug.clone()).chain(self.bets.iter().map(|b| b.to.slug.clone())).chain(self.theirs.iter().map(|h| h.slug.clone())).collect() }
+    /// Keep the last price before each game. It comes from what was already fetched.
+    pub fn starts(&mut self, look: impl Fn(&Target) -> Option<Glance>) { for b in &mut self.bets { b.tale.kick.see(&b.to, look(&b.to)) } }
     /// The account as they show it now, and the long side's price in its markets. True: that price is final.
     pub fn saw(&mut self, w: Whole, prices: &[(String, f64, bool)], c: Clock) {
         if std::mem::take(&mut self.bad) { self.say(c, "Your Polymarket key works again.".into()) }

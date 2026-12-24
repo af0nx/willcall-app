@@ -1,7 +1,7 @@
 //! Your account on this computer: the only file that sends orders.
 //! Everything that costs real money starts with a button on our own page and a yes from your passkey for that exact order. Agents have no way around it.
 //! With practice money the same road leads to the practice account instead, nobody asks for a passkey, and agents may bet.
-use crate::{exchange::*, house::House, makers::{self, Choice, Says}, market::{EPS, Event, Line, Market, View, lock}, orders::*, passkey::{self, Made, Passkey, mark, secret}, place, players::Players, polymarket::Us, practice::{Practice, START}, states, time, vault::{self, Secret}};
+use crate::{exchange::*, house::House, makers::{self, Choice, Says}, market::{EPS, Event, Line, Market, View, lock}, orders::*, passkey::{self, Made, Passkey, mark, secret}, place, players::Players, polymarket::Us, practice::{Practice, START}, start::Beat, states, time, vault::{self, Secret}};
 use axum::{Json, Router, extract::{FromRequestParts, Path, State}, http::{HeaderMap, StatusCode, header, request::Parts}, response::{IntoResponse, Response}, routing::post};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -63,9 +63,9 @@ pub struct Office {
     /// The practice account. When it's here there is no other: no key is read, and nothing is sent to the exchange.
     practice: Option<Arc<House>>, pub maker: Arc<Mutex<Choice>>,
     /// Empty for the person's own account. An agent with an account of its own has an office of its own: its name, its folder, and no way to the others.
-    pub name: String, folder: String, /* removed: nothing more is done or written */ gone: AtomicBool, /* the others, which only the person's own office has */ pub players: Mutex<Players>,
+    pub name: String, folder: String, /* removed: nothing more is done or written */ gone: AtomicBool, /* the others, which only the person's own office has */ pub players: Mutex<Players>, /* real bets the person wrote down, only here too */ pub notes: crate::notebook::Notes, pub alerts: crate::alerts::Alerts,
     /// The last agent that introduced itself here. Only a label: it's what the agent says, not something we checked.
-    pub who: Mutex<String>, /* this minute, and questions in it */ asks: Mutex<(i64, u32)>, /* what chance would have paid, for so many finished bets */ pub dice: Mutex<((usize, i64), Arc<Vec<f64>>)>,
+    pub who: Mutex<String>, /* this minute, and questions in it */ asks: Mutex<(i64, u32)>, /* what chance would have paid, for so many finished bets */ pub dice: Mutex<((usize, i64), Arc<(Vec<f64>, Beat)>)>,
     /// The key, once it's out of the password store, for as long as the app is open.
     us: tokio::sync::Mutex<Option<Arc<House>>>,
     deals: Mutex<HashMap<String, Deal>>, ideas: Mutex<Vec<Idea>>, pub doors: Mutex<Doors>, pub local: Mutex<Local>, /* one-time ways in, until when */ tickets: Mutex<HashMap<String, i64>>, pub bye: tokio::sync::Notify,
@@ -85,7 +85,7 @@ impl Office {
         let e = Office::desk(m, place::practice(), local, maker, "", "")?;
         *lock(&e.doors) = read("doors.json")?.unwrap_or_default();
         // With a real account there are no others.
-        if e.practice.is_some() { *lock(&e.players) = Players::open(&e)? }
+        if e.practice.is_some() { *lock(&e.players) = Players::open(&e)?; e.notes.load()?; e.alerts.load()? }
         Ok(e)
     }
     /// One account: the person's own, or an agent's. They share prices and the maker, and nothing else.
@@ -97,7 +97,7 @@ impl Office {
         acc.practice = play;
         if play { acc.mend(START, c) }
         acc.moved(None, c);
-        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), bye: Default::default() }))
+        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), notes: Default::default(), alerts: Default::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), bye: Default::default() }))
     }
     /// An account with practice money for one agent. It's never anything else, whatever the person's own is.
     pub fn seat(&self, name: &str, folder: &str, key: String) -> Result<App, String> { Office::desk(self.m.clone(), true, Local { launch: secret(), agent: key }, self.maker.clone(), name, folder) }
@@ -275,7 +275,9 @@ impl Office {
             set.spawn(async move { if play { return m.worth(&slug).await.map(|(p, end)| (slug, p, end)) } match m.book(&slug, 5.0).await { Ok(b) if b.open => fair(&b).map(|p| (slug, p, false)), _ => m.settled(&slug).await.map(|p| (slug, p, true)) } });
         }
         let prices: Vec<_> = set.join_all().await.into_iter().flatten().collect();
-        lock(&self.acc).saw(w, &prices, self.clock());
+        let mut a = lock(&self.acc);
+        a.starts(|t| self.m.glance(&t.event, &t.slug));
+        a.saw(w, &prices, self.clock());
     }
     /// Limits are checked against the account, so it can't be more than a few seconds old.
     async fn fresh(&self, h: &House) -> Out<()> {
@@ -572,7 +574,7 @@ async fn quit(State(e): St, _: Press) -> Out { e.bye.notify_one(); say("Willcall
 pub fn routes() -> Router<App> {
     let r = Router::new().route("/api/stop", post(stop)).route("/api/leave/{id}", post(leave)).route("/api/dismiss/{id}", post(dismiss)).route("/api/agent", post(new_agent)).route("/api/quit", post(quit)).route("/api/maker", post(maker))
         .route("/api/limits", post(limits)).route("/api/on", post(on)).route("/api/order", post(order)).route("/api/sell", post(sell)).route("/api/idea/{id}", post(idea)).route("/api/yes/{token}", post(yes));
-    if place::practice() { return r.route("/api/practice/reset", post(again)).route("/api/seen", post(crate::welcome::got_it)).merge(crate::players::routes()) }
+    if place::practice() { return r.route("/api/practice/reset", post(again)).route("/api/seen", post(crate::welcome::got_it)).merge(crate::players::routes()).merge(crate::notebook::routes()).merge(crate::alerts::routes()) }
     // Without these, no key can even be given to us.
     r.route("/api/connect", post(connect)).route("/api/disconnect", post(disconnect)).route("/api/state", post(state)).route("/api/passkey/new", post(new_passkey)).route("/api/passkey/add", post(add_passkey))
 }

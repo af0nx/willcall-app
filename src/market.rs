@@ -1,6 +1,6 @@
 //! Prices from the public Polymarket US feed, read straight from the exchange by this computer. No key goes with these.
 //! A single market comes as a copy that's made again every 30 seconds. Lists of games are fresh, so those say what a side costs this second.
-use crate::{exchange::LISTED, place, time as tempo};
+use crate::{exchange::LISTED, place, start::Glance, time as tempo};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::{HashMap, VecDeque}, future::Future, sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicI64, Ordering::Relaxed}}, time::Duration};
@@ -217,6 +217,9 @@ fn best(v: &Value) -> HashMap<String, Best> {
     v["events"].as_array().into_iter().flatten().filter_map(|e| e["markets"].as_array()).flatten().filter_map(|m| Some((m["slug"].as_str()?.to_string(), (p(&m["bestBidQuote"]), p(&m["bestAskQuote"]))))).collect()
 }
 
+/// When every game in a list starts, and if it's being played or over.
+fn starts(v: &Value) -> impl Iterator<Item = (String, (i64, bool))> { v["events"].as_array().into_iter().flatten().filter_map(|e| Some((text(&e["slug"])?, (e["startTime"].as_str().and_then(tempo::iso)?, yes(&e["live"]) || yes(&e["ended"]))))) }
+
 /// How many events the exchange sends at a time.
 const PAGE: usize = 50;
 /// In order of their start. Two games between the same teams on the same day say which one they are.
@@ -313,23 +316,45 @@ fn age(h: &reqwest::header::HeaderMap) -> (f64, f64) {
 }
 /// A copy can have the time it was made or the time it was sent, so anything between the two is right.
 fn ahead(now: i64, date: i64, old: f64) -> i64 { let late = now - date; if late > 0 { (late - (old * 1000.0) as i64).max(0) } else { late } }
+/// The latest price of each market with its time, and when each game starts.
+#[derive(Default)]
+struct Known { prices: HashMap<String, (Option<f64>, i64)>, starts: HashMap<String, (i64, bool)> }
+impl Known { fn price(&mut self, slug: &str, b: Best, at: i64) { if self.prices.len() > 20_000 { self.prices.clear() } if self.prices.get(slug).is_none_or(|x| x.1 <= at) { self.prices.insert(slug.into(), (middle(b), at)); } } }
 /// Copies share the same speed limits and the same answers.
 #[derive(Clone)]
 pub struct Market {
     http: reqwest::Client, base: String, pub pace: f64, /* lists, and single markets */ lanes: Arc<[Mutex<Lane>; 2]>,
     events: Cache<Vec<Event>>, extras: Cache<Vec<Line>>, books: Cache<Book>, ends: Cache<Value>,
     /* which list each market came in, and those lists again when someone needs the price of this second */ from: Arc<Mutex<HashMap<String, String>>>, fresh: Cache<HashMap<String, Best>>,
-    /* how far ahead of the exchange's this computer's clock is, in milliseconds */ off: Arc<AtomicI64>,
+    /* what the last answers said, for whoever may not ask */ seen: Arc<Mutex<Known>>, /* how far ahead of the exchange's this computer's clock is, in milliseconds */ off: Arc<AtomicI64>,
 }
 impl Market {
     pub fn new() -> Self {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent(place::AGENT).build().expect("could not start");
         Market { http, base: place::public(), pace: place::pace(), // Their documentation says 25 a second. For single markets they stop answering after about 8 in 10 seconds, and with a little more than 10 the end of one round never counts with the next.
-            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default(), off: Arc::default() }
+            lanes: Arc::new([Lane::new(5, 1.0), Lane::new(6, 11.5)]), events: Cache::default(), extras: Cache::default(), books: Cache::default(), ends: Cache::default(), from: Arc::default(), fresh: Cache::default(), seen: Arc::default(), off: Arc::default() }
     }
     pub fn secs(&self, s: f64) -> Duration { Duration::from_secs_f64(s * self.pace) }
     /// How far ahead this computer's clock is. Games start by the clock, so a wrong one has to be said.
     pub fn off(&self) -> i64 { self.off.load(Relaxed) }
+    /// A list of games. Its prices and starts are remembered, so nobody has to ask for them again.
+    async fn list(&self, path: String) -> Res<Value> {
+        let (v, old, _) = self.dated(path).await?;
+        let (at, mut k) = (tempo::now() - self.secs(old).as_millis() as i64, lock(&self.seen));
+        for (slug, b) in best(&v) { k.price(&slug, b, at) }
+        if k.starts.len() > 20_000 { k.starts.clear() }
+        k.starts.extend(starts(&v));
+        Ok(v)
+    }
+    /// Does its price come in a list with others?
+    pub fn shared(&self, slug: &str) -> bool { lock(&self.from).contains_key(slug) }
+    /// What the last answers said about a market. It never asks for anything, and with a wrong clock nobody can say what came before the start.
+    pub fn glance(&self, event: &str, slug: &str) -> Option<Glance> {
+        if self.off().abs() > 120_000 { return None }
+        let k = lock(&self.seen);
+        let ((mid, at), (start, live)) = (*k.prices.get(slug)?, *k.starts.get(event)?);
+        Some(Glance { mid, at, start, live })
+    }
     async fn ask(&self, path: String) -> Res<Value> { Ok(self.dated(path).await?.0) }
     /// An answer, how old it already was, and how long it stays the same, both in seconds.
     async fn dated(&self, path: String) -> Res<(Value, f64, f64)> {
@@ -365,7 +390,7 @@ impl Market {
                 // A college Saturday has more games than fit in one answer, so keep asking until tomorrow is in.
                 for page in 0..5 {
                     let path = format!("/v2/leagues/{l}/events?limit={PAGE}{}", if page > 0 { format!("&offset={}", page * PAGE) } else { String::new() });
-                    match self.ask(path.clone()).await {
+                    match self.list(path.clone()).await {
                         Ok(v) => {
                             let all = v["events"].as_array().map_or(&[][..], |a| a);
                             { let mut f = lock(&self.from); if f.len() > 20_000 { f.clear() } for k in best(&v).into_keys() { f.insert(k, path.clone()); } }
@@ -398,13 +423,15 @@ impl Market {
         // The exchange hands out the same copy for half a minute. Asking again sooner brings nothing new.
         self.books.keep(slug, |b| b.map_or(ttl.min(Duration::from_secs(2)), |b| ttl.max(b.same)), || async {
             let (v, old, same) = self.dated(format!("/v1/markets/{slug}/book")).await?;
-            Ok(Book { at: tempo::now() - self.secs(old).as_millis() as i64, same: self.secs(if same > 0.0 { same + 0.5 } else { 0.0 }), ..Book::parse(&v)? })
+            let b = Book { at: tempo::now() - self.secs(old).as_millis() as i64, same: self.secs(if same > 0.0 { same + 0.5 } else { 0.0 }), ..Book::parse(&v)? };
+            lock(&self.seen).price(slug, if b.open { (b.bids.first().map(|x| x.0), b.asks.first().map(|x| x.0)) } else { (None, None) }, b.at);
+            Ok(b)
         }).await
     }
     /// The best prices of this second. Only the lists of games are that fresh, so there's nothing for other markets.
     async fn best(&self, slug: &str) -> Option<Best> {
         let path = lock(&self.from).get(slug).cloned()?;
-        self.fresh.get(&path, self.secs(2.0), || async { Ok(best(&self.ask(path.clone()).await?)) }).await.ok()?.get(slug).copied()
+        self.fresh.get(&path, self.secs(2.0), || async { Ok(best(&self.list(path.clone()).await?)) }).await.ok()?.get(slug).copied()
     }
     /// The book for someone about to buy or sell: without the prices that are gone since its copy was made.
     pub async fn now(&self, slug: &str, ttl: f64) -> Res<Arc<Book>> {

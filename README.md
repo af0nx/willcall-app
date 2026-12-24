@@ -27,6 +27,7 @@ The first time takes a few minutes. Then a window opens, with $10,000 and the ne
 - **You use Claude Code, Codex or Cursor.** Go to **Your agents**, give yours a name, paste the line in a terminal and tell it to bet. [More](#connect-an-agent).
 - **You have a script or a local model.** The same page gives it an account and a secret. Start from [`examples/agent.py`](examples/agent.py), which needs only Python.
 - **You doubt the results.** Good. Read [how practice decides who gets filled](#how-practice-decides-who-gets-filled-and-where-it-flatters-you) and [how the scoreboard tells skill from luck](#how-the-scoreboard-tells-skill-from-luck).
+- **You already bet on Polymarket yourself.** Open the **Notebook** and write your bets down. [More](#your-own-real-bets).
 - **You wonder if it’s safe.** Read the next part, and [SECURITY.md](SECURITY.md).
 
 ## What it does on your computer
@@ -47,6 +48,8 @@ It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium,
 - **Lets your agents compete.** Up to ten, each with its own $10,000, its own limits and its own line to connect. None can see or touch another’s account or yours. Or let one play with your practice money.
 - **Shows what really happened.** The money over time, every bet with the reason the agent gave, what fees cost and what waiting saved. It’s yours to take away as a CSV.
 - **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md). A lab plays it through 300 made-up games in seconds and says if it’s better, or just lucky.
+- **Says if you bought well.** For each bet, the price when the game started against what you paid. It says something after 20 games, long before winning and losing do.
+- **Tells you when.** “Tell me when Hornets cost 38¢ or less.” It looks once a minute while it’s open, and tells you at the top of its pages.
 - **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
 
 ### How practice decides who gets filled, and where it flatters you
@@ -66,6 +69,18 @@ Most betting ideas lose money, and a good week proves nothing. So it waits for 5
 It takes each account’s finished bets, with the same prices and shares, and lets chance decide every game 4,000 times. If many of those tries do as well, it says it could be luck. Bets on one game count as one, and open bets that are losing count too.
 
 The best of ten agents is easily a lucky one. So the more accounts you compare, the more proof it asks for, and starting an account over or removing it still counts as a try. Even “more than luck, so far” is about made-up money, and can turn.
+
+### Did you buy better than the last price?
+
+The app keeps the last price before each game starts, halfway between buyers and sellers, from prices it already had. If you keep paying less than that, fee included, you’re buying well. To see if it’s luck, a coin decides for every game whether its price moved for you or against you, 4,000 times. It waits for 20 games, and bets on one game count as one.
+
+Bets without that price are left out and counted on the page: bought during the game, sold before it, a start that moved, a game called off, or Willcall wasn’t open. It never fills one in later. Buying under the last price is a good sign, and no promise of profit.
+
+### Your own real bets
+
+The **Notebook** is for bets you made yourself on Polymarket’s site or app. On a market’s page, say how much you bought and at what price. Willcall follows it, settles it when the game ends, and shows what you made after fees, next to your practice. If you sold early or made a mistake, you can write that too, and you can take it all away as a CSV.
+
+It only knows what’s written there. It can’t see your account at Polymarket, and nothing in it buys or sells. If you leave out the losers, what it tells you is wrong. An agent can write one down when you tell it “I bought 100 Hornets at 41¢”. Those are marked, and an agent can’t change or remove anything there. Starting practice over never touches it.
 
 ### When real money opens
 
@@ -96,9 +111,11 @@ It works with any agent that speaks [MCP](https://modelcontextprotocol.io) and r
 | `practice_bet` | Bets practice money: buy now, wait in line, or let your maker wait. Takes a one-sentence reason |
 | `practice_cash_out` | Sells a practice bet |
 | `leave_line` | Takes a waiting order out |
+| `notebook` | Reads your notebook of real bets, or writes down one you told it about. It isn’t a bet |
+| `tell_me_when` | Tells you when a price is there, or reads what you’re waiting for |
 | `stop_everything` | Takes every order out and turns betting off |
 
-No tool changes a limit or your maker, or opens another account. What an agent reads here goes to the company that runs it. With real money the two practice tools won’t exist: an agent can only write an idea on your page, and you say yes or no.
+No tool changes a limit or your maker, or opens another account. An agent with an account of its own doesn’t get the notebook or `tell_me_when`. What an agent reads here goes to the company that runs it. With real money the two practice tools won’t exist: an agent can only write an idea on your page, and you say yes or no.
 
 Something to ask: *“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”*
 

@@ -1,5 +1,5 @@
 //! What became of every practice bet, and whether that's more than luck. No network and no clock, so every case can be tested.
-use crate::{market::EPS, orders::{Clock, count}};
+use crate::{market::EPS, orders::{Clock, count}, start::Kick};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub struct Said { pub by: String, pub why: String, pub sold: bool }
 /// Everything that went into one bet and came out of it, from the first share to the last.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct Tale { pub shares: f64, /* fees included */ pub spent: f64, /* of buying and of selling */ pub fee: f64, /* after the fee */ pub back: f64, /* shares that came by waiting in line */ pub line: f64, /* paid less than right away on those */ pub saved: f64, pub said: Vec<Said> }
+pub struct Tale { pub shares: f64, /* fees included */ pub spent: f64, /* of buying and of selling */ pub fee: f64, /* after the fee */ pub back: f64, /* shares that came by waiting in line */ pub line: f64, /* paid less than right away on those */ pub saved: f64, pub said: Vec<Said>, /* the price when the game started */ #[serde(default)] pub kick: Kick }
 impl Tale {
     pub fn made(&self) -> f64 { self.back - self.spent }
     pub fn say(&mut self, by: &str, why: &str, sold: bool) { if !by.is_empty() && self.said.len() < 10 { self.said.push(Said { by: by.into(), why: why.into(), sold }) } }
@@ -44,15 +44,27 @@ impl History {
 pub const ENOUGH: usize = 50;
 const DRAWS: usize = 4000;
 /// The same every time, so the page doesn't change its mind when it's loaded again.
-struct Dice(u64);
-impl Dice { fn roll(&mut self) -> f64 { self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15); let mut z = self.0; z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9); z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB); ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64 } }
-fn games(l: &[Past]) -> BTreeMap<&str, Vec<&Tale>> { let mut m = BTreeMap::<_, Vec<_>>::new(); for p in l { m.entry(p.event.as_str()).or_default().push(&p.tale) } m }
+pub struct Dice(u64);
+impl Dice { pub fn new(seed: u64) -> Dice { Dice(seed) } pub fn roll(&mut self) -> f64 { self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15); let mut z = self.0; z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9); z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB); ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64 } }
+fn games(l: &[Past]) -> BTreeMap<&str, Vec<&Past>> { let mut m = BTreeMap::<_, Vec<_>>::new(); for p in l { m.entry(p.event.as_str()).or_default().push(p) } m }
+/// The bets on one game: shares, the chance, and whether they win when the chance doesn't come. With both sides of a market in it exactly one of them wins,
+/// at the chance between what both cost. Two that win together, or lose together, would make luck look different from what it is.
+fn sides(l: &[&Past]) -> Vec<(f64, f64, bool)> {
+    let l: Vec<_> = l.iter().filter(|p| p.tale.shares > EPS).map(|p| (p, p.tale.shares, p.tale.spent / p.tale.shares)).collect();
+    l.iter().map(|(p, n, each)| {
+        let same: Vec<_> = l.iter().filter(|x| !p.slug.is_empty() && x.0.slug == p.slug).collect();
+        let one = same.first().map_or(p.pick.as_str(), |x| x.0.pick.as_str());
+        if same.iter().all(|x| x.0.pick == one) { return (*n, *each, false) }
+        let (sum, all) = same.iter().fold((0.0, 0.0), |m, x| (m.0 + x.1 * if x.0.pick == one { x.2 } else { 1.0 - x.2 }, m.1 + x.1));
+        (*n, sum / all, p.pick != one)
+    }).collect()
+}
 /// What the same bets would have paid people who pick at random, sorted. Every price is taken as the true chance with its fee in it, which is kind to luck,
 /// and bets on one game win or lose together, because they aren't separate proof of anything.
 pub fn random(l: &[Past]) -> Vec<f64> {
     let (g, mut dice) = (games(l), Dice(7));
-    let g: Vec<Vec<(f64, f64)>> = g.values().map(|v| v.iter().filter(|t| t.shares > EPS).map(|t| (t.shares, t.spent / t.shares)).collect()).collect();
-    let mut out: Vec<f64> = (0..DRAWS).map(|_| g.iter().map(|b| { let x = dice.roll(); b.iter().map(|b| if x < b.1 { b.0 } else { 0.0 }).sum::<f64>() }).sum()).collect();
+    let g: Vec<Vec<(f64, f64, bool)>> = g.values().map(|v| sides(v)).collect();
+    let mut out: Vec<f64> = (0..DRAWS).map(|_| g.iter().map(|b| { let x = dice.roll(); b.iter().map(|b| if (x < b.1) != b.2 { b.0 } else { 0.0 }).sum::<f64>() }).sum()).collect();
     out.sort_by(f64::total_cmp);
     out
 }
@@ -100,6 +112,15 @@ mod tests {
         let v = say(&l, 0.0, 1);
         assert!(v.games == 5 && v.word == Word::Early && (v.luck - 1.0 / 32.0).abs() < 0.01, "{v:?}");
         assert_eq!((often(0.234), often(0.01), often(1.0 / 4001.0)), ("in 23 of 100 tries".into(), "in 1 of 100 tries".into(), "in fewer than 1 of 4,000 tries".into()));
+    }
+    #[test]
+    fn one_side_of_a_game_wins_and_never_both() {
+        // Both sides at 40¢ and 45¢: whoever wins, $100 come back.
+        let side = |pick: &str, spent: f64| { let mut p = bet(1, true); (p.slug, p.pick, p.tale.spent) = ("m".into(), pick.into(), spent); p };
+        assert!(random(&[side("Hornets", 40.0), side("Magic", 45.0)]).iter().all(|x| *x == 100.0));
+        // The same side at two prices: between them, only the dearer one wins. At 40¢ nobody wins 60 in 100 times.
+        let l = random(&[side("Hornets", 40.0), side("Hornets", 40.0)]);
+        assert!(l.iter().all(|x| [0.0, 200.0].contains(x)) && (l.iter().filter(|x| **x == 0.0).count() as f64 / 4000.0 - 0.6).abs() < 0.03);
     }
     #[test]
     fn the_worst_fall_is_kept_when_points_are_not() {

@@ -20,6 +20,9 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/players.rs` | Agents with a practice account of their own. Each one is an office with its own folder and secret |
 | `src/results.rs` | What became of every bet, and how much of it luck explains. No network and no clock |
 | `src/scores.rs` | The scoreboard, the results pages and the CSV |
+| `src/start.rs` | The price when a game started, and if someone keeps buying better than that. No network and no clock |
+| `src/notebook.rs` | Real bets people made themselves and wrote down. It can’t send anything |
+| `src/alerts.rs` | “Tell me when”: watches the lists of prices |
 | `src/makers.rs` | Who moves an order in line. See [docs/MAKERS.md](docs/MAKERS.md) |
 | `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
 | `src/market.rs` | Live prices |
