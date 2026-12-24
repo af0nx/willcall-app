@@ -11,7 +11,7 @@ Willcall is not made by, run by or endorsed by Polymarket.
 - **$10,000 to practice with.** Real games, real prices, the real fee. Nothing you do reaches Polymarket.
 - **Buys now, or waits in line.** Buying right away has Polymarket’s fee. Waiting in line at your price has none, but your turn may not come. Practice keeps your place behind everyone who’s really there, and tells you what waiting saved and what it missed.
 - **Lets your agents play.** Claude, Codex, Cursor and others can read the markets and bet with the practice money.
-- **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md).
+- **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md). A lab plays it through 300 made-up games in seconds and says if it’s better, or just lucky.
 - **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
 
 It’s one small program. It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium, and in your browser if you don’t (`willcall --browser` always uses the browser). It only answers to your own computer. It talks to Polymarket US for prices, to your own maker if you add one, and to nobody else: no account with us, no tracking.
@@ -50,6 +50,13 @@ No tool changes a limit or your maker. What an agent reads here goes to the comp
 
 Something to ask: *“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”*
 
+## Try a maker
+
+    python3 examples/maker.py                                       # leave it running
+    target/release/willcall try-maker http://localhost:9000         # in another terminal
+
+The lab says what it saved on every $100 against buying right away, against the maker that comes with Willcall and against staying in one place, how often it filled, and which games went worst. The same seed always gives the same games. Nothing in it is real, and it only talks to your maker. [How to make one](docs/MAKERS.md).
+
 ## Get it
 
 There are no downloads yet. When there are, they’ll be on this repository’s **Releases** page, for Mac, Windows and Linux. Each one is built by GitHub from this code, and you can check that yourself:
@@ -73,6 +80,7 @@ To take it off, delete the program and its folder: `~/.local/share/willcall` on 
     cargo build --features rehearsal --target-dir target/rehearsal
     node tests/rehearsal.mjs                          # the whole app against a made-up exchange
     CHROME=/path/to/chrome node tests/browser.mjs     # the same, in a real browser with a made-up passkey
+    cargo build && node tests/lab.mjs                 # the lab, with makers that are broken on purpose
     cargo build && node tests/closed.mjs              # the normal app: no key, no order, and it only talks to the public prices
 
 A build with `rehearsal` can only talk to your own computer. A normal build has Polymarket’s address inside, and no setting changes it.

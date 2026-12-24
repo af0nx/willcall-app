@@ -18,6 +18,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/polymarket.rs` | Polymarket US with a key |
 | `src/practice.rs` | The practice account |
 | `src/makers.rs` | Who moves an order in line. See [docs/MAKERS.md](docs/MAKERS.md) |
+| `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
 | `src/pages.rs`, `src/ui/` | The pages. No framework and no build step |
@@ -31,6 +32,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 
 `node tests/rehearsal.mjs practice,makers` runs only those stories.
 
+- If you change `src/lab.rs` or `src/practice.rs`, run `node examples/table.mjs --check` too: the table in `examples/README.md` may be out of date.
 - A bug comes with a test that fails without the fix.
 - Anything that can send, cancel or price an order needs a story in `tests/rehearsal.mjs`.
 - These don’t change without a long talk first: agents can’t bet real money, every real order needs a passkey, an order is written down before it’s sent, and nothing is sent twice.
@@ -43,7 +45,7 @@ Your change stays yours. By sending it, you say you wrote it, or may share it, a
 
 ## Good things to work on
 
-- Makers. Better ones, and examples in other languages.
+- Makers. Better ones, and new ideas for [`examples`](examples). `willcall try-maker` says how yours does, and [docs/MAKERS.md](docs/MAKERS.md#share-yours) how to send it.
 - Polymarket’s live stream. It needs a key, so today’s public prices are copies up to 30 seconds old. Real money shouldn’t open without it.
 - Sending notifications when an order fills.
 - Trying it on a Mac and on Windows. It’s been used on Linux so far.
