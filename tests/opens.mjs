@@ -1,5 +1,5 @@
 // Opens a finished program the way someone who downloaded it would: in an empty home, with --quiet. Then it looks at the page, asks an agent's question and closes it.
-// Usage: node tests/opens.mjs path/to/willcall 0.1.0
+// Usage: node tests/opens.mjs path/to/willcall 0.2.0
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { knock } from './knock.mjs';
 const [bin, version] = process.argv.slice(2), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-opens-')), at = 'http://127.0.0.1:8947', sleep = (t) => new Promise((r) => setTimeout(r, t)); let bad = 0;
 const is = (w, c, x) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${w}${c ? '' : ' -> ' + JSON.stringify(x)?.slice(0, 600)}`); bad += !c; };
