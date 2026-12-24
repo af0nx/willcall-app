@@ -2,7 +2,7 @@
 // Every story has its own exchange, its own folder and its own copy of the app, and they all run at once.
 // Usage: cargo build --features rehearsal --target-dir target/rehearsal && node tests/attack.mjs [story,story]
 import { spawn } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
-import { exchange } from './pretend_exchange.mjs';
+import { exchange } from './pretend_exchange.mjs'; import { block as full } from './knock.mjs';
 const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PACE = .1, MIN = 6e4, T0 = Date.now(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-attack-')), unix = process.platform !== 'win32';
 const sleep = (t) => new Promise((r) => setTimeout(r, t)); let ok = 0, bad = 0, port = +(process.env.PORTS ?? 19400);
 const words = (h) => h.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ');
@@ -136,11 +136,11 @@ const stories = {
   },
   /** The disk fills up in the middle, files are broken, and files come from a later version. */
   async disk(h) {
-    await h.open(); const is = h.is.bind(h), market = h.market('Hornets-Magic'); h.make('Hornets-Magic'); h.make('Bulls-Heat'); await h.listed('Bulls'); const use = h.agent(), block = (f) => fs.mkdirSync(path.join(h.folder, f + '.tmp')), free = (f) => fs.rmdirSync(path.join(h.folder, f + '.tmp')), bet = () => use('practice_bet', { market, pick: 'Hornets', amount_usd: 20, how: 'now' });
+    await h.open(); const is = h.is.bind(h), market = h.market('Hornets-Magic'); h.make('Hornets-Magic'); h.make('Bulls-Heat'); await h.listed('Bulls'); const use = h.agent(), block = (f) => full(path.join(h.folder, f)), free = (f) => fs.rmdirSync(path.join(h.folder, f + '.tmp')), bet = () => use('practice_bet', { market, pick: 'Hornets', amount_usd: 20, how: 'now' });
     await use('practice_bet', { market: h.market('Bulls-Heat'), pick: 'Bulls', amount_usd: 20, how: 'now' }); await sleep(1500);
-    for (const f of ['practice.json', 'practice-account.json']) { const was = h.json(f); block(f); const r = await bet(); is(`no room for ${f}: nothing is bought`, !/Bought/.test(r.t) && JSON.stringify(h.json(f)) === JSON.stringify(was), r); free(f); await sleep(1500); }
+    for (const f of ['practice.json', 'practice-account.json']) { const was = h.json(f); await block(f); const r = await bet(); is(`no room for ${f}: nothing is bought`, !/Bought/.test(r.t) && JSON.stringify(h.json(f)) === JSON.stringify(was), r); free(f); await sleep(1500); }
     let r; for (let i = 0; i < 40; i++) { r = await bet(); if (/Bought/.test(r.t)) break; await sleep(200); } is('with room again it goes on', /Bought/.test(r.t), r); const own = () => { const a = h.json('practice-account.json'), t = h.json('practice.json'); return Math.abs(a.bets.reduce((s, b) => s + b.shares, 0) - t.held.reduce((s, b) => s + b.shares, 0)) < 1e-6 && Math.abs(10000 - t.cash - a.bets.reduce((s, b) => s + b.cost, 0)) < .02; }; await sleep(500); is('and no money was made or lost', own(), [h.json('practice.json'), h.json('practice-account.json').bets]);
-    for (const [f, go] of [['notebook.json', () => use('notebook', { market, pick: 'Hornets', shares: 5, price_cents: 41 })], ['alerts.json', () => use('tell_me_when', { market, pick: 'Hornets', price_cents: 12 })]]) { block(f); r = await go(); is(`no room for ${f}: it says so`, r.bad && /couldn’t write/.test(r.t), r); free(f); r = await go(); is('and then it works', !r.bad, r); }
+    for (const [f, go] of [['notebook.json', () => use('notebook', { market, pick: 'Hornets', shares: 5, price_cents: 41 })], ['alerts.json', () => use('tell_me_when', { market, pick: 'Hornets', price_cents: 12 })]]) { await block(f); r = await go(); is(`no room for ${f}: it says so`, r.bad && /couldn’t write/.test(r.t), r); free(f); r = await go(); is('and then it works', !r.bad, r); }
     // The power goes out while it bets, again and again.
     for (let i = 0; i < 4; i++) { bet().catch(() => {}); await sleep(15 + 25 * i); await h.end('SIGKILL'); await h.start(); } for (let i = 0; i < 40 && !own(); i++) await sleep(200); is('after four crashes the money still adds up', own(), [h.json('practice.json').cash, h.json('practice-account.json').bets]); await h.end();
     // A later version knows things this one would throw away.
