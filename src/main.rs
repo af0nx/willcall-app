@@ -1,4 +1,4 @@
-//! Willcall for your own computer. It opens a page in your browser, keeps your Polymarket US key in this computer's password store,
+//! Willcall for your own computer. It opens in a window of its own or in your browser, keeps your Polymarket US key in this computer's password store,
 //! and sends the orders you confirm. There's a practice account with made-up money, and `willcall mcp` connects your agents.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod agents;
@@ -16,6 +16,7 @@ mod practice;
 mod states;
 mod time;
 mod vault;
+mod window;
 // Only the real password store needs it.
 #[cfg(feature = "rehearsal")]
 use keyring as _;
@@ -41,14 +42,6 @@ async fn launch(State(e): State<App>, h: HeaderMap) -> Response {
     Json(json!({ "go": way_in(&e) })).into_response()
 }
 fn way_in(e: &App) -> String { format!("{}/open?t={}", place::site(), e.ticket()) }
-/// Open it in their browser. In a rehearsal it's only printed.
-fn show(url: &str) {
-    println!("{url}");
-    if cfg!(feature = "rehearsal") { return }
-    use std::process::{Command, Stdio};
-    let mut c = if cfg!(windows) { let mut c = Command::new("rundll32"); c.arg("url.dll,FileProtocolHandler"); c } else { Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }) };
-    if let Err(e) = c.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() { eprintln!("Open that address in your browser. We couldn’t do it for you: {e}") }
-}
 /// Is the program at our address another copy of Willcall?
 async fn already() -> Option<String> {
     let l: Local = office::read("local.json").ok()??;
@@ -69,8 +62,8 @@ async fn main() {
     let has = |x: &str| args.iter().any(|a| a == x);
     if has("mcp") { return agents::stdio().await }
     if has("--version") { return println!("willcall {}", env!("CARGO_PKG_VERSION")) }
-    if args.iter().any(|a| !["--quiet", "--practice"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --quiet     start it without opening the browser\nwillcall mcp         connect an agent, over stdin and stdout", if place::OPEN { "" } else { ", which is all this version has" }) }
-    let quiet = has("--quiet");
+    if args.iter().any(|a| !["--quiet", "--practice", "--browser"].contains(&a.as_str())) { return println!("willcall             open the app\nwillcall --practice  open it with made-up money{}\nwillcall --browser   open it in a tab of your browser\nwillcall --quiet     start it without opening anything\nwillcall mcp         connect an agent, over stdin and stdout", if place::OPEN { "" } else { ", which is all this version has" }) }
+    let (quiet, show) = (has("--quiet"), |url: &str| window::show(url, has("--browser")));
     // Our address is also what keeps two copies from working on one account.
     let l = match tokio::net::TcpListener::bind(("127.0.0.1", place::port())).await {
         Ok(l) => l,

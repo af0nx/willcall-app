@@ -14,7 +14,7 @@ Willcall is not made by, run by or endorsed by Polymarket.
 - **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md).
 - **Keeps your limits.** The most at risk at once, the most on one order, and when to stop for the day. Agents and makers have to keep them too.
 
-It’s one small program. It opens a page in your browser and only answers to your own computer. It talks to Polymarket US for prices, to your own maker if you add one, and to nobody else: no account with us, no tracking.
+It’s one small program. It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium, and in your browser if you don’t (`willcall --browser` always uses the browser). It only answers to your own computer. It talks to Polymarket US for prices, to your own maker if you add one, and to nobody else: no account with us, no tracking.
 
 ### How practice decides who gets filled
 
