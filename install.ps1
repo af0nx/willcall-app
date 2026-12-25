@@ -20,9 +20,9 @@ function Install-App([string]$Version, [bool]$Remove, [bool]$NoOpen) {
   $open = Get-Process $id -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
   if ($open) { throw "$title is in use. Press Quit $title at the bottom of its page, close the agents that are connected to it, and run this again. Nothing changed." }
 
-  # The list of folders where Windows looks for a program by its name. Read and written without filling in what is between % signs.
+  # The list of folders where Windows looks for a program by its name. Read and written without filling in what is between % signs, and with the ; at its end if it had one.
   $key = 'HKCU:\Environment'; $path = [string](Get-Item $key).GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $folders = @($path -split ';' | Where-Object { $_ })
-  function Set-Folders($l) { Set-ItemProperty $key Path ($l -join ';') -Type ExpandString; [Environment]::SetEnvironmentVariable('INSTALL_X', $null, 'User') }
+  function Set-Folders($l) { Set-ItemProperty $key Path (($l -join ';') + $(if ($path.EndsWith(';')) { ';' })) -Type ExpandString; [Environment]::SetEnvironmentVariable('INSTALL_X', $null, 'User') }
   if ($Remove) {
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item $menu -Force -ErrorAction SilentlyContinue
     if ($folders -contains $dir) { Set-Folders @($folders | Where-Object { $_ -ne $dir }) }
