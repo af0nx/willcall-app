@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+PackageIdentifier: @winget@
+PackageVersion: @version@
+PackageLocale: en-US
+Publisher: @title@
+PublisherUrl: @github@
+PublisherSupportUrl: @github@/issues
+PackageName: @title@
+PackageUrl: @github@
+License: PolyForm Shield 1.0.0
+LicenseUrl: @github@/blob/main/LICENSE.md
+ShortDescription: Practice bets at real prices, for you and your agents.
+Description: Real prices from Polymarket US and $10,000 of made-up money. Bet by yourself, let your agents compete, and see if it’s skill or luck. It can’t bet real money. Not made by or endorsed by Polymarket.
+Tags:
+- agents
+- mcp
+- practice
+- prediction-markets
+- sports
+ReleaseNotesUrl: @github@/releases/tag/v@version@
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

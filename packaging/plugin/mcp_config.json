@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "willcall": { "command": "willcall", "args": ["mcp", "--start"] }
+  }
+}

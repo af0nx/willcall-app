@@ -41,7 +41,7 @@ pub fn key(id: &str) -> Option<String> { read::<List>(FILE).ok()??.list.into_ite
 /// The person's own, and names Windows keeps for itself, where a folder can't have them.
 const NOT: [&str; 23] = ["you", "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
 /// A name people can type in a command: Claude Opus is claude-opus. `you` is the person's own account.
-fn plain(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn plain(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let s = name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
     let s = if s.is_empty() { "agent".into() } else { s };
     std::iter::once(s.clone()).chain((2..).map(|i| format!("{s}-{i}"))).find(|x| !NOT.contains(&x.as_str()) && !taken(x)).expect("numbers don’t end")
@@ -104,9 +104,9 @@ async fn remove(State(e): St, _: Press, Path(id): Path<String>) -> Out {
 /* ---------- pages ---------- */
 /// Name one more. `all`: also the ones there are.
 pub fn invite(e: &App, all: bool) -> Html {
-    let l: Vec<Player> = lock(&e.players).seats.iter().map(|x| x.0.clone()).collect();
-    html! { section.stack { div { h2 { "Let them compete" } p { "Give each agent $10,000 of its own in made-up money, on the same real prices, and see who does best. It has its own limits, and it can’t see or touch the other accounts or yours." } }
-        @if all && !l.is_empty() { ul.list { @for p in &l { li.split { b { (p.name) } span.nb { a href={ "/agents/" (p.id) } { "Connect or change" } " · " a href={ "/results/" (p.id) } { "Results" } } } } } p { a href="/scores" { "See the scoreboard" } } }
+    let l: Vec<(Player, App)> = lock(&e.players).seats.clone();
+    html! { section.stack { div { h2 { "Let them compete" } p { "Each agent gets $10,000 of made-up money, limits of its own and the same real prices. It can’t see or touch the other accounts, or yours." } }
+        @if all && !l.is_empty() { ul.list { @for (p, a) in &l { li.split { span.side { (crate::tonight::portrait(&p.id, &a.see()).svg("")) b.nm { (p.name) } } span.nb { a href={ "/agents/" (p.id) } { "Connect or change" } " · " a href={ "/results/" (p.id) } { "Results" } } } } } p { a href="/scores" { "See the scoreboard" } } }
         @if l.len() < MOST { form.row data-do="/api/agents" { label.grow { "Name of the agent" input data-j="name" required maxlength="30" autocomplete="off" placeholder="Claude, or my-script"; } button.btn.go type="submit" { "Give it an account" } } } @else { p.sm.mut { "Ten is the most. Remove one to add another." } }
     } }
 }
@@ -116,7 +116,7 @@ async fn page(State(e): St, h: HeaderMap, Path(id): Path<String>) -> Response {
     let Ok((p, a)) = one(&e, &id) else { return pages::oops("That agent isn’t here anymore", "You can add a new one under Your agents.") };
     let (acc, to) = (a.see(), |what: &str| format!("/api/agents/{}/{what}", p.id));
     pages::shell(&p.name, "agents", 0, html! { div.stack.wide {
-        div { h1 { "Connect " (p.name) } p { "It bets with its own $10,000 of made-up money. Pick the way that fits, and only one." } }
+        div.side { (crate::tonight::portrait(&p.id, &acc).svg("big")) div { h1 { "Connect " (p.name) } p { "It bets with its own $10,000 of made-up money. Pick the way that fits, and only one." } } }
         div.cols {
             div.stack.wide { (pages::ways(&p.id, &p.secret, &to("secret"))) }
             div.stack.wide {

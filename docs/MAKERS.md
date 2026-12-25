@@ -2,7 +2,7 @@
 
 A maker decides at which price an order waits in line, and when to move it. Willcall comes with one, and you can plug in your own, in any language. In this version makers only work with practice money.
 
-You can write one and see how it does in a few minutes. You need Willcall ([how to build it](../README.md#get-it)) and Python or Node.
+You can write one and see how it does in a few minutes. You need Willcall ([how to get it](../README.md#get-it)) and Python or Node.
 
 ## Your first maker
 
@@ -104,7 +104,7 @@ Every game has a real worth for a share that nobody sees. It moves a little all 
 - Orders are $25 to $250, come 15 to 60 minutes before the start, and can pay up to the lowest price for sale, or 1¢ or 2¢ more.
 - Your maker sees a copy of the line that’s up to 30 seconds old, like the real one.
 
-The order goes through the same code as in your practice account, with [the same rules](../README.md#how-practice-decides-who-gets-filled) for who gets filled. The app asks your maker every 5 seconds. The lab only asks when there’s something new to see, and until then the last answer stands.
+The order goes through the same code as in your practice account, with [the same rules](HOW.md#how-practice-decides-who-gets-filled-and-where-it-flatters-you) for who gets filled. The app asks your maker every 5 seconds. The lab only asks when there’s something new to see, and until then the last answer stands.
 
 It’s all in [`src/lab.rs`](../src/lab.rs). We wrote these numbers by hand. They don’t come from Polymarket’s data, which nobody may pass on.
 

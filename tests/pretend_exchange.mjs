@@ -10,13 +10,13 @@ const FIELDS = ['marketSlug', 'type', 'price', 'quantity', 'tif', 'intent', 'man
 
 export async function exchange({ port, pace = 1 } = {}) {
   const M = {}, E = {}, A = {}, O = {}, faults = [], seen = [], plans = []; let n = 0, peak = 0;
-  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, /* like the real one, when set: seconds it hands out the same copy of a book, and requests for single markets it takes in 10 seconds */ copies: 0, few: 0, /* the public prices: how many ms late, not at all, and how far its clock is from ours */ slow: 0, dark: false, clock: 0, refused: 0, get peak() { return peak; } };
+  const X = { M, A, O, faults, seen, /* refuse with a 400, or with an order that has a name and was then rejected */ named: true, down: false, /* like the real one, when set: seconds it hands out the same copy of a book, and requests for single markets it takes in 10 seconds */ copies: 0, few: 0, /* where a page on GitHub sends whoever asks for the newest version of Willcall, and with what status */ newest: null, /* the public prices: how many ms late, not at all, and how far its clock is from ours */ slow: 0, dark: false, clock: 0, refused: 0, get peak() { return peak; } };
   const fault = (t) => { faults.push(t); return t; }, id = () => 'ORD' + String(++n).padStart(9, '0');
 
   /* ---------- markets ---------- */
   /** bids and asks: [price, shares] of everyone who isn't our customer. */
-  X.game = (lg, name, away, home, start, bids, asks, { tick = .01, min = .01 } = {}) => {
-    const slug = 'aec-' + name, side = (t, long, o) => ({ long, description: t, team: { name: 'City ' + t, alias: t, ordering: o, record: '10-18' } });
+  X.game = (lg, name, away, home, start, bids, asks, { tick = .01, min = .01, /* what else the feed says about each team: letters, colors, anything */ kit = {} } = {}) => {
+    const slug = 'aec-' + name, side = (t, long, o) => ({ long, description: t, team: { name: 'City ' + t, alias: t, ordering: o, record: '10-18', ...kit[o] } });
     (E[lg] ??= []).push({ slug: name, title: away + ' vs. ' + home, startTime: new Date(start).toISOString(), markets: [{ slug, orderPriceMinTickSize: tick, minimumTradeQty: min, feeCoefficient: .11, marketSides: [side(away, true, 'away'), side(home, false, 'home')] }] });
     M[slug] = { slug, tick: P(tick), min: Q(min), state: 'MARKET_STATE_OPEN', settle: null, last: P(asks[0]?.[0] ?? .5), lastQty: 0, shares: 100000 }; X.crowd(slug, bids, asks); return M[slug];
   };
@@ -60,6 +60,8 @@ export async function exchange({ port, pace = 1 } = {}) {
   X.settle = (slug, v) => { const m = M[slug]; m.state = 'MARKET_STATE_TERMINATED'; m.settle = v; m.last = P(v); for (const o of Object.values(O)) if (o.slug === slug) leave(o, 'EXPIRED'); for (const a of Object.values(A)) if (a.pos?.[slug]) { a.cash += a.pos[slug].net * P(v); delete a.pos[slug]; } m.bids = []; m.asks = []; };
   /** A game gets a new time. */
   X.start = (name, t) => { for (const l of Object.values(E)) for (const e of l) if (e.slug === name) e.startTime = new Date(t).toISOString(); };
+  /** A game being played, the way their lists say it: the score with the visitors first, the part of the game and what's left of it. */
+  X.play = (name, score, period, elapsed = '', ended = false) => { for (const l of Object.values(E)) for (const e of l) if (e.slug === name) Object.assign(e, { score, period, elapsed, live: !ended, ended }); };
   X.cancelAll = () => { for (const o of Object.values(O)) leave(o, 'CANCELED'); };
   X.leave = leave; X.open = (a) => of(a).filter(open); X.orders = of;
   /** The truth about one account, in dollars and shares. */
@@ -116,6 +118,7 @@ export async function exchange({ port, pace = 1 } = {}) {
     r.setHeader('date', new Date(t + X.clock).toUTCString());
     if (/leagues|markets?\/|events/.test(path) && !q.headers['x-pm-access-key']) { if (X.slow) await new Promise((x) => setTimeout(x, X.slow)); if (X.dark) return j({ message: 'maintenance' }, 503); }
     if (q.method === 'GET' && (m = /^\/v2\/leagues\/(\w+)\/events/.exec(path))) return j({ events: (E[m[1]] || []).map((e) => ({ ...e, markets: e.markets.map((x) => ({ ...x, bestBidQuote: px(M[x.slug].bids[0]?.p ?? 0), bestAskQuote: px(M[x.slug].asks[0]?.p ?? 1e4) })) })) });
+    if (path === '/releases/latest' && X.newest) { r.writeHead(X.newest.s ?? 302, X.newest.to ? { location: X.newest.to } : {}); return r.end(); }
     if (path === '/v1/events') return j({ events: [] });
     if (path === '/v1/price-history') return j({ history: [] });
     if (m = /^\/v1\/market\/slug\/([\w.-]+)$/.exec(path)) { const b = M[m[1]]; return b ? j({ market: { slug: b.slug, orderPriceMinTickSize: b.tick / 1e4, minimumTradeQty: b.min / 100 } }) : j({}, 404); }

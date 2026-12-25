@@ -40,4 +40,6 @@ How we read it:
 
 [`agent.py`](agent.py) isn’t a maker. It’s a whole agent in one short file, with a practice account of its own: it looks at today’s games and bets by itself. [How to give it an account](../README.md#connect-an-agent).
 
+[`player.py`](player.py) is a whole player for the [AI league](../docs/LEAGUE.md#a-player-of-your-own): it gets the day’s games, and answers with picks.
+
 How to make your own maker and send it here: [docs/MAKERS.md](../docs/MAKERS.md).

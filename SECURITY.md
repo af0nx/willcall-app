@@ -6,15 +6,23 @@ Use **Report a vulnerability** on this repository’s Security tab. Please don�
 
 ## In this version
 
-There’s only practice money. The app can’t take a key, and it has no way to send an order: `tests/closed.mjs` opens the normal app, bets with it, and checks that the only thing it ever talked to is Polymarket’s public prices. The rest of this page is about real money, which is switched off.
+There’s only practice money. The app can’t take a Polymarket key, and it has no way to send an order: `tests/closed.mjs` opens the normal app, bets with it, starts a league with the players that come with it, and checks that the only thing it ever talked to is Polymarket’s public prices. The parts of this page about your account and your key are about real money, which is switched off.
 
-Agents can have practice accounts of their own. Each has its own folder and its own secret, in files that no other user of your computer can read, except one who runs it as an administrator. That secret opens that account and no other. An agent can’t see the scoreboard, change limits, or bring back an account you removed. Only you can, on your own page. With a real account, none of these accounts exist and their secrets open nothing.
+[An AI league](docs/LEAGUE.md) is the one thing here that can use a key: one you made at an AI service. It’s in your computer’s password store, next to the only address it may go to, and in no file, on no page and in no log. If a service answers “go there instead”, the app doesn’t go. A service hears nothing until you open its page here or put one of its models in a league. Then it gets our rules and the day’s games and prices, and nothing about you.
+
+What an AI answers is someone else’s text. The app only takes picks out of it, for teams that are on the sheet. The rest is shown in quotes, and it’s never run, opened or followed. It can’t change a bet’s size, a price or another player. What can cost you is the service’s bill. So before each question, the most it can cost is put aside, and one that doesn’t fit in your daily limit isn’t sent. That’s our count, with the prices the service gave us, or that you typed. If the service lets you put a limit on the key itself, do that too: it holds even if we’re wrong.
+
+Agents can have practice accounts of their own. Each has its own folder and its own secret, in files that no other user of your computer can read, except one who runs it as an administrator. That secret opens that account and no other. An agent can’t change limits or bring back an account you removed. Only you can, on your own page. One with an account of its own can’t see how the others are doing. The one you connect to your own account can read the scoreboard. With a real account, none of these accounts exist and their secrets open nothing.
+
+An agent that starts Willcall with `willcall mcp --start` opens the program it’s part of, and nothing else, when it asks its first question. It can put the page on your screen, but it never gets the address that lets it in.
 
 That keeps honest agents apart. It doesn’t hold one that you let run any command on your computer: it runs as you, so it can read those files, take another account’s secret and bet with it. It’s made-up money, but the scoreboard is only as fair as that.
 
 The reason an agent gives for a bet is its own text. It’s shown in quotes, kept on your computer, and read by any agent that uses that same account. So is the name it gives itself when it bets with your own account: we can’t check that Claude is Claude.
 
 The notebook is the one place with something about your real bets: what you or an agent wrote down. It’s in `notebook.json`, and the prices you’re waiting for are in `alerts.json`, both in the app’s folder, which other users of your computer can’t open. They aren’t encrypted, and they’re sent nowhere: Polymarket only sees that someone asked for a public price. An agent connected to your own account can read the notebook and add to it, and what it reads goes to the company that runs it. It can’t change or remove anything there, and what it adds is marked as written by an agent, with the name it gave. An agent with an account of its own can’t see it.
+
+Willcall never looks for a new version by itself. If you press the button, it asks GitHub one question, with nothing about you or your computer in it. It shows you how to get the new one, and never downloads or changes itself. [How to check what you download](docs/DOWNLOAD.md#check-the-file).
 
 If you add your own maker, Willcall tells it which market you want, how many shares and up to what price. It never gets your balance or a key. It can only name a price, and the app never goes over your most.
 
@@ -47,7 +55,7 @@ Polymarket’s documentation lists nothing a key could withdraw money with. It c
 
 ## What doesn’t
 
-**A bad program running as you.** It can do what you can do. Depending on your system it may be able to read your password store, and then it has your key and doesn’t need this app. On Windows and on most Linux desktops, programs that run as you usually can. This includes agents you let run commands on your computer: the agent’s tools here can’t bet, but a program it starts could go around them. Only run what you trust, and keep in the account only what you can lose.
+**A bad program running as you.** It can do what you can do. Depending on your system it may be able to read your password store, and then it has your key and doesn’t need this app. That goes for keys of AI services too. On Windows and on most Linux desktops, programs that run as you usually can. This includes agents you let run commands on your computer: the agent’s tools here can’t bet, but a program it starts could go around them. Only run what you trust, and keep in the account only what you can lose.
 
 **The state you’re in.** We ask you. We don’t check.
 

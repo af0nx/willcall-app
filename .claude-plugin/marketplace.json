@@ -1,0 +1,15 @@
+{
+  "name": "willcall",
+  "owner": { "name": "Willcall", "url": "https://github.com/af0nx/willcall-app" },
+  "metadata": { "description": "Willcall, from its own repository." },
+  "plugins": [
+    {
+      "name": "willcall",
+      "displayName": "Willcall",
+      "source": "./packaging/plugin",
+      "description": "Real prices on tonight’s games, and $10,000 of made-up money to bet with. Get your bets roasted.",
+      "category": "sports",
+      "keywords": ["sports", "prediction markets", "polymarket", "practice"]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+    "version": "@version@",
+    "description": "Practice bets at real prices, for you and your agents.",
+    "homepage": "@github@",
+    "license": {
+        "identifier": "PolyForm Shield 1.0.0",
+        "url": "@github@/blob/main/LICENSE.md"
+    },
+    "notes": "To open it, use the Start menu or type @id@. It stays open until you press Quit @title@ at the bottom of its page.",
+    "architecture": {
+        "64bit": {
+            "url": "@github@/releases/download/v@version@/@windows@",
+            "hash": "@windows.sha256@"
+        }
+    },
+    "extract_dir": "@title@",
+    "bin": "@id@.exe",
+    "shortcuts": [
+        [
+            "@id@.exe",
+            "@title@"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "@github@/releases/download/v$version/@windows@",
+                "hash": {
+                    "url": "$baseurl/SHA256SUMS.txt"
+                }
+            }
+        }
+    }
+}

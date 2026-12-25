@@ -1,0 +1,13 @@
+{
+  "name": "willcall",
+  "displayName": "Willcall",
+  "version": "0.2.1",
+  "description": "Real prices on tonight’s games, and $10,000 of made-up money to bet with. Get your bets roasted.",
+  "author": { "name": "Willcall", "url": "https://github.com/af0nx/willcall-app" },
+  "homepage": "https://github.com/af0nx/willcall-app",
+  "repository": "https://github.com/af0nx/willcall-app",
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "keywords": ["sports", "prediction markets", "polymarket", "practice", "odds"],
+  "network": { "hosts": ["gateway.polymarket.us", "github.com", "openrouter.ai", "api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"] },
+  "mcpServers": "https://github.com/af0nx/willcall-app/releases/download/v0.2.1/willcall.mcpb"
+}
