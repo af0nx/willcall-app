@@ -265,7 +265,6 @@ fn show(s: &Season, luck: &str, now: i64) -> Html { let text = post(s, luck); ht
     canvas #card width="1200" height="675" data-card=(card(s, luck)) role="img" aria-label=(text) {}
     div.row { button.btn.go type="button" data-shot="copy" { "Copy the picture" } button.btn type="button" data-shot="save" { "Save it" } button.btn type="button" data-copy=(text) { "Copy the text" } a.btn href="/league/season.json" download { "The whole season, as a file" } }
     @if let Some(r) = s.last().filter(|r| !r.seal.is_empty()) { p { (short_day(&r.card.day)) " has the code " b.nb { (code(&r.seal)) } ". " @if r.card.games.iter().all(|g| g.start > now) { "Post it before the games start, and nobody can say you changed a pick afterwards: the code only fits these picks and these reasons." } @else { "It only fits these picks and these reasons." } } }
-    script src="/ui/league.js" type="module" {}
 } } }
 async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
@@ -275,7 +274,8 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
         let over = d.season.ended.is_some();
         (if d.open() || d.season.due(now) && !d.paused { 2 } else { 20 }, html! { @if over { div.stack.wide { p.note { "This season is over. " button.btn.small.go type="button" data-do="/api/league/new" data-ask="Start a new league with the same players? This one stays in the app’s folder, and you can save its file from here first." { "Start a new league" } } (running(&e, d, None, now)) } } @else { (running(&e, d, stuck, now)) } })
     });
-    shell("AI league", "league", live, body)
+    // The script that draws the picture is here before there's a table. A page that refreshes itself doesn't run the scripts that come with the new part.
+    shell("AI league", "league", live, html! { (body) script src="/ui/league.js" type="module" {} })
 }
 /// One line on the first page, for whoever has a league running.
 pub fn line(e: &App) -> Html { e.league.see(|d| html! { @if d.season.on() { p.note { b { "Your league: " } (headline(&d.season)) ". " a href="/league" { "See the table" } } } }) }
