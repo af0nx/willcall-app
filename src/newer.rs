@@ -1,7 +1,7 @@
 //! “Look for a new version” is a button, and pressing it is the only time Willcall asks anyone about itself. It never looks by itself, and never downloads or changes anything.
 use crate::{market::lock, office::{App, Out, Press, no}, pages::{copy, shell, stranger}, place};
 use axum::{Json, Router, extract::State, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}, routing::{get, post}};
-use maud::html;
+use maud::{Html, html};
 use serde_json::json;
 use std::{sync::Mutex, time::Duration};
 
@@ -32,13 +32,14 @@ fn way(exe: &str) -> Get {
     else if has("/WinGet/Packages/") { Get::Line("winget upgrade af0nx.Willcall", "PowerShell") }
     else if p == "/usr/bin/willcall" { Get::Line("yay -S willcall-bin", "a terminal, or use the helper you like") }
     else if has("/Claude Extensions/") { Get::Bundle }
-    else if has("/.claude/plugins/") { Get::Line("claude plugin update willcall@willcall", term) }
+    else if has("/plugins/mcpb/") { Get::Line("claude plugin update willcall@willcall", term) }
     else if has("/.local/lib/willcall/") || has("/Applications/Willcall.app/") { Get::Line(SH, term) }
     else if has("/Programs/Willcall/") { Get::Line(PS, "PowerShell") }
     else if has("/target/release/") { Get::Folder("git pull && cargo build --release") }
     else { Get::Page }
 }
 
+fn quit() -> Html { html! { li { "Press " b { "Quit Willcall" } ", at the bottom of this page." } } }
 async fn look(State(_): State<App>, _: Press) -> Out {
     let list = place::releases();
     let lost = || no("We couldn’t reach GitHub to look. Try again in a moment. Everything else keeps working.");
@@ -61,15 +62,14 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
         Some(Some(v)) if v < have => { h1 { "Yours is newer" } p { "You have " (text(have)) ". The newest one to download is " (text(v)) "." } (again("Look again")) }
         Some(Some(v)) => {
             div { h1 { "Version " (text(v)) " is out" } p { "You have " (text(have)) ". Your bets, agents and results stay: they’re in a folder of their own. " a href=(format!("{list}/tag/v{}", text(v))) target="_blank" rel="noopener noreferrer" { "What’s new" } "." } }
+            // Quit takes this page away, so whatever they need from it comes first.
             ol.steps {
-                li { "Press " b { "Quit Willcall" } ", at the bottom of this page." }
                 @match way(&exe) {
-                    Get::Line(l, at) => li { div.stack.tight { p { "Paste this in " (at) "." } (copy(l, "the line")) } },
-                    Get::Folder(l) => li { div.stack.tight { p { "Paste this in the folder with the code." } (copy(l, "the line")) } },
-                    Get::Bundle => li { a href=(format!("{list}/latest/download/willcall.mcpb")) target="_blank" rel="noopener noreferrer" { "Download willcall.mcpb" } ", open it, and let Claude replace the old one." },
-                    Get::Page => li { a href=(format!("{list}/latest")) target="_blank" rel="noopener noreferrer" { "Download it" } ", and put it where the old one is." },
+                    Get::Line(l, at) => { li { div.stack.tight { p { "Copy this line." } (copy(l, "the line")) } } (quit()) li { "Paste it in " (at) ", and open Willcall again." } },
+                    Get::Folder(l) => { li { div.stack.tight { p { "Copy this line." } (copy(l, "the line")) } } (quit()) li { "Paste it in the folder with the code, and open Willcall again." } },
+                    Get::Bundle => { li { a href=(format!("{list}/latest/download/willcall.mcpb")) target="_blank" rel="noopener noreferrer" { "Download willcall.mcpb" } "." } (quit()) li { "Open the file, and let Claude replace the old one." } },
+                    Get::Page => { li { a href=(format!("{list}/latest")) target="_blank" rel="noopener noreferrer" { "Download it" } "." } (quit()) li { "Put it where the old one is, and open it." } },
                 }
-                li { "Open Willcall again." }
             }
             p.sm.mut { "We asked GitHub because you pressed. Willcall never looks by itself." }
         }
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(line("C:\\Users\\a\\scoop\\apps\\willcall\\current\\willcall.exe"), "scoop update willcall");
         assert_eq!(line("C:\\Users\\a\\AppData\\Local\\Microsoft\\WinGet\\Packages\\af0nx.Willcall_x\\willcall.exe"), "winget upgrade af0nx.Willcall");
         assert_eq!(line("/usr/bin/willcall"), "yay -S willcall-bin");
-        assert_eq!(line("/home/a/.claude/plugins/data/x/server/linux/willcall"), "claude plugin update willcall@willcall");
+        assert_eq!(line("/home/a/.claude/plugins/mcpb/f6e7/server/linux/willcall"), "claude plugin update willcall@willcall");
         assert_eq!((line("/home/a/.local/lib/willcall/willcall"), line("/Applications/Willcall.app/Contents/MacOS/willcall"), line("C:\\Users\\a\\AppData\\Local\\Programs\\Willcall\\willcall.exe")), (SH, SH, PS));
         assert_eq!(way("/home/a/.config/Claude/Claude Extensions/local.mcpb.willcall/server/linux/willcall"), Get::Bundle);
         assert_eq!((way("/home/a/src/willcall/target/release/willcall"), way("/home/a/Downloads/willcall")), (Get::Folder("git pull && cargo build --release"), Get::Page));
