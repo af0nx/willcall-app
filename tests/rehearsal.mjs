@@ -2,7 +2,7 @@
 // Every story has its own exchange, its own folder and its own copy of the app, and many run at once.
 // Usage: cargo build --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs [story,story]
 import { spawn } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import readline from 'node:readline'; import http from 'node:http';
-import { exchange } from './pretend_exchange.mjs'; import { block, knock, sign } from './knock.mjs';
+import { exchange } from './pretend_exchange.mjs'; import { block, knock, sign } from './knock.mjs'; import { stories as league } from './league.mjs';
 const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PACE = .1, MIN = 6e4, T0 = Date.now(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-'));
 const sleep = (t) => new Promise((r) => setTimeout(r, t)), near = (a, b, e = .0151) => Math.abs(a - b) <= e, sha = (b) => crypto.createHash('sha256').update(b).digest(), b64 = (b) => Buffer.from(b).toString('base64url');
 let ok = 0, bad = 0, port = +(process.env.PORTS ?? 19100);
@@ -326,6 +326,7 @@ const stories = {
     r = await Promise.all([py({ WILLCALL_SECRET: '' }), py({ WILLCALL_SECRET: 'wrong' }), py({ WILLCALL_SECRET: 'x', WILLCALL_URL: 'http://127.0.0.1:9/mcp' })]); is('the example says what’s wrong', /Set WILLCALL_SECRET first/.test(r[0]) && /doesn't know that secret/.test(r[1]) && /isn't open/.test(r[2]) && !/Traceback/.test(r.join('')), r);
   },
 };
+Object.assign(stories, league);
 const only = process.argv[2]?.split(','); if (only) for (const k of Object.keys(stories)) if (!only.includes(k)) delete stories[k];
 // Two for each processor. With all of them on a small computer every answer is slow, and then we'd be testing the computer.
 const todo = Object.entries(stories); await Promise.all(Array.from({ length: +(process.env.AT_ONCE ?? 2 * os.availableParallelism()) }, async () => { for (let s; (s = todo.shift());) { const [n, f] = s, h = new Home(n); try { await f(h); await h.done(); } catch (x) { h.is('the story broke', false, x.stack + '\n' + h.log.slice(-600)); h.p?.kill('SIGKILL'); h.X?.close(); } } }));
