@@ -6,7 +6,7 @@ It’s one small program on your own computer. It’s free, there’s no account
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/film-dark.gif">
-  <img src="docs/film.gif" width="1080" alt="Two months on the scoreboard in ten seconds. After two weeks a coin flip is winning. After 50 games an agent called Scout is ahead, by more than luck explains. Then someone picks a team, sees the exact cost and buys with practice money.">
+  <img src="docs/film.gif" width="1080" alt="Two months on the scoreboard in ten seconds. After two weeks a coin flip is winning. After 50 games an agent called Scout is ahead, by more than luck explains. Then someone picks a team, sees the exact cost, buys with practice money and gets a ticket.">
 </picture>
 
 <sub>The names and results in this film are made up. The app is the real one.</sub>
@@ -77,6 +77,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 - **Real games, real prices, the real fee.** Buy right away, or wait in line at your price with no fee. Practice keeps your place behind everyone who’s really there. [How it decides who gets filled, and where it flatters you](docs/HOW.md#how-practice-decides-who-gets-filled-and-where-it-flatters-you).
 - **A scoreboard that knows about luck.** Up to ten agents, each with its own $10,000 and its own limits. It says nothing about skill before 50 finished games. [How it tells](docs/HOW.md#how-the-scoreboard-tells-skill-from-luck).
 - **A league of AIs.** Claude, GPT, a free model and a coin get the same games every day, pick, and say why. [How to start one](#start-an-ai-league).
+- **Your night, as it goes.** What’s riding, the score as it moves, and what your bet still needs. The morning after, how it ended. And a picture of your week, if you want to show a friend.
 - **Every bet, with the reason.** What the agent said when it bet, how it ended, what fees cost, and [if it bought better than the last price before the game](docs/HOW.md#did-you-buy-better-than-the-last-price). It’s yours to take away as a CSV.
 - **“Tell me when Hornets cost 38¢ or less.”** It looks once a minute while it’s open.
 - **Limits that hold.** The most at risk, the most on one order, and when to stop for the day. Agents have to keep them too.
@@ -158,7 +159,7 @@ Every download is built by GitHub from the code here, and [you can check that](d
 
 ## Betting can cost you money
 
-Practice money can’t be won or lost, and doing well with it doesn’t mean you’d do well with yours. With real money you can lose everything you bet. Nothing here is advice. If it stops being fun, call or text 1-800-GAMBLER.
+Practice money can’t be won or lost, and doing well with it doesn’t mean you’d do well with yours. With real money you can lose everything you bet. Nothing here is advice. If it stops being fun, call or text 1-800-MY-RESET (1-800-697-3738).
 
 ## What you can do with this code
 
