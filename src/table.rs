@@ -70,7 +70,7 @@ fn board(e: &App, s: &Season) -> Html {
     let paid = t.iter().any(|r| spent(s, &r.who.id) > 0);
     html! { section.marquee aria-label="The table" {
         div.stub { b.mid { "Day " (s.rounds.len()) } span { (some(s.finished(), "game")) " finished" } }
-        table.board { thead { tr { th scope="col" { span.sr { "Place" } } th scope="col" { "Player" } th scope="col" { "Money" } th scope="col" { "Won–lost" } th.wide-only scope="col" { "Per $100 bet" } @if paid { th.wide-only scope="col" { "AI bill" } } th scope="col" { "Skill or luck?" } } }
+        table.board.fresh[s.finished() == 0] { thead { tr { th scope="col" { span.sr { "Place" } } th scope="col" { "Player" } th scope="col" { "Money" } th scope="col" { "Won–lost" } th.wide-only scope="col" { "Per $100 bet" } @if paid { th.wide-only scope="col" { "AI bill" } } th scope="col" { "Skill or luck?" } } }
             tbody { @for r in &t { @let v = e.league.verdict(&s.id, r, tries); @let (word, why) = scores::words(&v); @let no = place(s, &t, r); tr.first[no == "1"].gone[r.who.left.is_some()] {
                 td.no { (no) }
                 th scope="row" { a href={ "/league/who/" (r.who.id) } { (r.who.name) } @if let Some(d) = &r.who.left { span.sm.mut { " left on " (short_day(d)) } } @else if !r.who.from.is_empty() && s.rounds.first().is_some_and(|x| x.card.day != r.who.from) { span.sm.mut { " since " (short_day(&r.who.from)) } } }
