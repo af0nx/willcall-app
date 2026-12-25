@@ -79,7 +79,7 @@ jobs:
           # Signed only for itself. A Mac warns about it until there's an Apple certificate.
           codesign --force -s - $app/MacOS/willcall && codesign --force -s - Willcall.app
           ditto -c -k --keepParent Willcall.app out/willcall-mac.zip
-      - name: Open the finished file like someone who downloaded it
+      - name: Open the finished file like someone who downloaded it, and install it with the one line
         run: |
           mkdir opened
           case "$RUNNER_OS" in
@@ -88,6 +88,7 @@ jobs:
             macOS) ditto -x -k out/willcall-mac.zip opened; codesign --verify --deep --strict opened/Willcall.app; p=opened/Willcall.app/Contents/MacOS/willcall;;
           esac
           node tests/opens.mjs "$p" "${GITHUB_REF_NAME#v}"
+          node tests/install.mjs "$p"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'willcall-${{ runner.os }}', path: out/ }
   # Nothing here can publish. It makes the file for Claude Desktop from the three programs above, and the package files with this version's checksums.

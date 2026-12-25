@@ -324,7 +324,7 @@ fn ask(d: &Deal, token: &str, back: &str, now: i64, a: &Real) -> Html {
 /* ---------- agents ---------- */
 /// This program in a command people can paste. Windows shells want double quotes, and Git’s shell there eats backslashes without them.
 fn typed(exe: &str) -> String { if cfg!(windows) { format!("\"{exe}\"") } else if exe.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) { exe.into() } else { format!("'{}'", exe.replace('\'', r"'\''")) } }
-fn exe() -> String { std::env::current_exe().map_or("willcall".into(), |p| p.to_string_lossy().to_string()) }
+fn exe() -> String { crate::wake::me().to_string_lossy().to_string() }
 /// How to run this same program from a terminal.
 pub fn command() -> String { typed(&exe()) }
 /// A line to copy. `what` says which, for whoever can’t see it.

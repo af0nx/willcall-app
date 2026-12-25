@@ -1,5 +1,5 @@
 //! “Look for a new version” is a button, and pressing it is the only time Willcall asks anyone about itself. It never looks by itself, and never downloads or changes anything.
-use crate::{market::lock, office::{App, Out, Press, no}, pages::{copy, shell, stranger}, place};
+use crate::{market::lock, office::{App, Out, Press, no}, pages::{copy, shell, stranger}, place, wake};
 use axum::{Json, Router, extract::State, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}, routing::{get, post}};
 use maud::{Html, html};
 use serde_json::json;
@@ -53,7 +53,7 @@ async fn look(State(_): State<App>, _: Press) -> Out {
 async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
     let (have, said, list) = (mine(), *lock(&SAID), place::releases());
-    let exe = std::env::current_exe().map(|p| p.canonicalize().unwrap_or(p).to_string_lossy().to_string()).unwrap_or_default();
+    let exe = wake::me().canonicalize().unwrap_or_else(|_| wake::me().into()).to_string_lossy().to_string();
     let again = |what: &str| html! { div { button.btn type="button" data-do="/api/version" { (what) } } };
     shell("Version", "", 0, html! { div.stack { @match said {
         None => { h1 { "Version " (text(have)) } p { "Willcall never looks for a new version by itself. Press the button and it asks GitHub, once." } (again("Look for a new version")) }

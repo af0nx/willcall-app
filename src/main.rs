@@ -60,6 +60,7 @@ async fn ended() {
 
 #[tokio::main]
 async fn main() {
+    wake::me();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |x: &str| args.iter().any(|a| a == x);
     if has("mcp") { return agents::stdio(args.iter().position(|a| a == "--as").map(|i| args.get(i + 1).cloned().unwrap_or_default()), has("--start")).await }

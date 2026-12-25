@@ -1,12 +1,15 @@
 //! `willcall mcp --start`: an agent’s first question opens Willcall when it’s closed. People who got it inside Claude have no icon to press.
 use crate::{door, office::{Local, read}, place};
-use std::{path::Path, process::{Child, Command, Stdio}, time::Duration};
+use std::{path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::LazyLock, time::Duration};
+
+/// Where this program is, asked once, when it starts. An update puts the next one in the same place, and on Linux asking after that gives the one that was deleted.
+pub fn me() -> &'static Path { static ME: LazyLock<PathBuf> = LazyLock::new(|| std::env::current_exe().unwrap_or_else(|_| "willcall".into())); &ME }
 
 /// Is it Willcall that answers at our address?
 pub async fn open(http: &reqwest::Client) -> bool { match read::<Local>("local.json").ok().flatten() { Some(l) => door::ours(http, &l.launch).await.is_some(), None => false } }
 /// Starts this same program without a window and waits for it to answer. From then on it’s on its own: the agent can close, and orders are still watched.
 pub async fn up(http: &reqwest::Client) -> bool {
-    let Ok(mut p) = std::env::current_exe().and_then(|me| start(&me)) else { return false };
+    let Ok(mut p) = start(me()) else { return false };
     for _ in 0..100 {
         tokio::time::sleep(Duration::from_millis(200)).await;
         if open(http).await { std::thread::spawn(move || p.wait()); return true }

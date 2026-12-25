@@ -17,7 +17,7 @@ function Install-Willcall([string]$Version, [bool]$Remove, [bool]$NoOpen) {
   if ($env:WILLCALL_TEST_SITE -match '^http://127\.0\.0\.1:\d+$') { $github = "$env:WILLCALL_TEST_SITE/$repo"; $api = "$env:WILLCALL_TEST_SITE/repos/$repo" }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\Willcall'; $exe = Join-Path $dir 'willcall.exe'; $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Willcall.lnk'
   $open = Get-Process willcall -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
-  if ($open) { throw 'Willcall is open. Press Quit Willcall at the bottom of its page, and run this again. Nothing changed.' }
+  if ($open) { throw 'Willcall is in use. Press Quit Willcall at the bottom of its page, close the agents that are connected to it, and run this again. Nothing changed.' }
 
   # The list of folders where Windows looks for a program by its name. Read and written without filling in what is between % signs.
   $key = 'HKCU:\Environment'; $path = [string](Get-Item $key).GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $folders = @($path -split ';' | Where-Object { $_ })
@@ -55,8 +55,9 @@ function Install-Willcall([string]$Version, [bool]$Remove, [bool]$NoOpen) {
     Expand-Archive $zip (Join-Path $tmp 'new'); $from = Join-Path $tmp 'new\Willcall'
     # The program has to run here and say the version we asked for, before it takes the place of the old one.
     $said = (& (Join-Path $from 'willcall.exe') --version | Out-String).Trim(); if ($said -ne "willcall $want") { throw "The program says it's '$said', not $want. Nothing was installed." }
-    $new = -not (Test-Path $dir); if (-not $new) { Remove-Item $dir -Recurse -Force }
-    New-Item -ItemType Directory (Split-Path $dir) -Force | Out-Null; Copy-Item $from $dir -Recurse
+    # The new one is all there before the old one goes.
+    $new = -not (Test-Path $dir); $next = "$dir.new"; Remove-Item $next -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory (Split-Path $dir) -Force | Out-Null; Copy-Item $from $next -Recurse
+    if (-not $new) { Remove-Item $dir -Recurse -Force }; Move-Item $next $dir
     New-Item -ItemType Directory (Split-Path $menu) -Force | Out-Null; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($menu); $s.TargetPath = $exe; $s.WorkingDirectory = $dir; $s.Description = 'Practice bets at real prices'; $s.Save()
     if ($folders -notcontains $dir) { Set-Folders ($folders + $dir) }
   } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
