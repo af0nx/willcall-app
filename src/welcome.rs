@@ -46,6 +46,7 @@ pub async fn games(e: &App, a: &Real, new: bool, now: i64) -> Html {
     }
     @if new { section.stack { div { h2 { "Already bet on Polymarket?" } p { "Write your own bets down, and see what they really make after fees, if you buy at good prices, and how much is luck. Willcall can’t touch them." } } div { a.btn href="/notebook" { "Open your notebook" } } }
     section.stack { h2 { "Or let someone else bet" } div.side-by {
+        (crate::table::invite(e))
         div.stack.tight { h3.mid { "Your agents" } p { "Give Claude, Codex or your own script $10,000 each, and see who does best." } div { a.btn href="/agents" { "Connect an agent" } } }
         div.stack.tight { h3.mid { "A maker" } p { "It waits in line for a better price, and moves your order while the market moves. One comes with the app, and yours can be twenty lines of code." } div { a.btn href="/makers" { "See how" } } }
     } } } }

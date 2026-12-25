@@ -89,12 +89,15 @@ pub struct Line { pub service: String, #[serde(default, skip_serializing_if = "S
 const ROOM: u32 = 8000;
 /// A sheet with ten games and our words around it, in bytes. Only to say beforehand what a day costs.
 pub const TYPICAL: usize = 5200;
+/// Who sends the bill when someone typed the address, and the same in the middle of a sentence.
+const OTHER: &str = "The service";
+pub fn mid(who: &str) -> &str { if who == OTHER { "the service" } else { who } }
 /// Dollars in millionths, and never less than it is.
 pub fn micro(usd: f64) -> u64 { (usd * 1e6 - 1e-6).ceil().max(0.0) as u64 }
 impl Line {
     pub fn at(&self) -> String { if self.service == "other" { self.base.clone() } else { service(&self.service).map_or(String::new(), |s| s.base()) } }
     /// Who sends the bill.
-    pub fn who(&self) -> &'static str { service(&self.service).filter(|s| s.id != "other").map_or("The service", |s| s.name) }
+    pub fn who(&self) -> &'static str { service(&self.service).filter(|s| s.id != "other").map_or(OTHER, |s| s.name) }
     /// It runs on this computer, where two at a time would only slow each other down.
     pub fn near(&self) -> bool { Url::parse(&self.at()).is_ok_and(|u| here(&u)) && service(&self.service).is_some_and(|s| s.free() || s.id == "other") }
     pub fn free(&self) -> bool { self.price == (0.0, 0.0) && self.each == 0.0 }
@@ -111,8 +114,8 @@ impl Line {
 pub enum Fault { Key, Funds, /* full, or too many questions. It didn't do anything */ Busy, /* it doesn't have that model */ Gone, Late, Away, /* it ran out of room */ Cut, Refused, Odd(u16) }
 impl Fault {
     pub fn says(self, who: &str) -> String { match self {
-        Fault::Key => format!("{who} didn’t take the key."), Fault::Funds => format!("The account at {who} is out of money."), Fault::Busy => format!("{who} was too busy."), Fault::Gone => format!("{who} doesn’t have this model, or not for this key."), Fault::Late => "It didn’t answer in time.".into(),
-        Fault::Away => format!("We couldn’t reach {who}."), Fault::Cut => "It ran out of room before it finished.".into(), Fault::Refused => "It didn’t want to play.".into(), Fault::Odd(200) => format!("{who} answered something we can’t read."), Fault::Odd(s) => format!("{who} answered with an error, number {s}."),
+        Fault::Key => format!("{who} didn’t take the key."), Fault::Funds => format!("The account at {} is out of money.", mid(who)), Fault::Busy => format!("{who} was too busy."), Fault::Gone => format!("{who} doesn’t have this model, or not for this key."), Fault::Late => "It didn’t answer in time.".into(),
+        Fault::Away => format!("We couldn’t reach {}.", mid(who)), Fault::Cut => "It ran out of room before it finished.".into(), Fault::Refused => "It didn’t want to play.".into(), Fault::Odd(200) => format!("{who} answered something we can’t read."), Fault::Odd(s) => format!("{who} answered with an error, number {s}."),
     } }
 }
 /// What an answer cost. Unsaid: the service may have charged and didn't say, so it counts as the most it can be.
@@ -258,6 +261,7 @@ mod tests {
             assert_eq!((r.clone(), bill), (Err(f), b), "{s}");
             assert!(!r.unwrap_err().says("OpenRouter").contains("sk-"));
         }
+        assert_eq!((Fault::Away.says(line("other", (0.0, 0.0)).who()), Fault::Key.says("The service")), ("We couldn’t reach the service.".into(), "The service didn’t take the key.".into()));
         assert_eq!(hear(&l, 200, &secret), (Err(Fault::Key), Bill::Unsaid));
         assert_eq!(hear(&l, 200, &json!({ "choices": [{ "message": { "content": "" }, "finish_reason": "length" }], "usage": { "cost": 0.16 } })), (Err(Fault::Cut), Bill::Cost(0.16)));
         assert_eq!(hear(&l, 200, &Value::Null).0, Err(Fault::Odd(200)));

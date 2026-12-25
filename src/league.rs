@@ -1,7 +1,7 @@
 //! The rules of an AI league, and the file with its whole season. Every day all the players get one sheet: the same games, at prices taken once.
 //! What each one picks, and why, is sealed before the first game. No network and no clock in here, so every case can be tested.
 //! docs/LEAGUE.md describes the file, and anyone can check one with `willcall league check`.
-use crate::{market::{Event, View, clean}, orders::fee, practice::START, results::{Past, Tale}, time};
+use crate::{market::{Event, View, clean}, orders::fee, practice::START, results::{ENOUGH, Past, Tale}, time};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -63,7 +63,7 @@ pub struct Season {
 /* ---------- days ---------- */
 /// 2026-12-25, for so many days since 1970.
 pub fn day(n: i64) -> String { let (y, m, d) = time::civil(n); format!("{y}-{m:02}-{d:02}") }
-fn number(day: &str) -> Option<i64> { time::iso(&format!("{day}T00:00:00Z")).map(|t| t.div_euclid(86_400_000)) }
+fn number(day: &str) -> Option<i64> { if day.len() != 10 { return None } time::iso(&format!("{day}T00:00:00Z")).map(|t| t.div_euclid(86_400_000)) }
 /// Dec 25
 pub fn short_day(day: &str) -> String { number(day).map_or(day.into(), |n| time::date(n * 86_400_000 + 17 * 3_600_000)) }
 
@@ -193,8 +193,8 @@ pub fn house(kind: Kind, season: &str, day: &str, games: &[Game]) -> Vec<Pick> {
 /* ---------- the seal ---------- */
 /// A fingerprint of a card and of every one before it. Changing one letter of an old pick changes all the seals after it.
 pub fn seal(before: &str, c: &Card) -> String { sha(&format!("{before}\n{}", serde_json::to_string(c).unwrap_or_default())).iter().map(|b| format!("{b:02x}")).collect() }
-/// The start of a seal, short enough to post: 3F9A-21C4.
-pub fn code(seal: &str) -> String { let s = seal.to_uppercase(); match (s.get(0..4), s.get(4..8)) { (Some(a), Some(b)) => format!("{a}-{b}"), _ => String::new() } }
+/// The start of a seal, short enough to post and too long for anyone to find other picks that fit: 3F9A-21C4-77B0-E15D.
+pub fn code(seal: &str) -> String { let s: Vec<char> = seal.to_uppercase().chars().take(16).collect(); s.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-") }
 
 /* ---------- the season ---------- */
 /// A bet on the table. `back`: the cents that came back, once the game is over.
@@ -210,6 +210,13 @@ impl Bet<'_> {
 }
 /// What a share of this side pays, when the first one pays that.
 fn pays(first: u32, side: usize) -> u32 { if side == 0 { first.min(100) } else { 100 - first.min(100) } }
+impl Round {
+    /// What a player has on this day.
+    pub fn bets(&self, id: &str) -> Vec<Bet<'_>> {
+        let Some(a) = self.card.answers.iter().find(|a| a.player == id) else { return vec![] };
+        a.picks.iter().filter_map(|p| { let side = p.side.filter(|s| *s < 2)? as usize; let game = self.card.games.iter().find(|g| g.n == p.game)?; Some(Bet { card: &self.card, game, pick: p, side, result: self.results.iter().find(|x| x.game == p.game).copied() }) }).collect()
+    }
+}
 /// One line of the table.
 pub struct Row<'a> { pub who: &'a Player, pub bets: Vec<Bet<'a>>, start: i64 }
 impl Row<'_> {
@@ -221,6 +228,12 @@ impl Row<'_> {
     pub fn count(&self, won: bool) -> usize { self.bets.iter().filter(|b| b.won() == Some(won)).count() }
     /// Cents made for every $100 bet.
     pub fn per(&self) -> Option<f64> { let c: i64 = self.bets.iter().filter(|b| b.result.is_some()).map(Bet::cost).sum(); (c > 0).then(|| self.made() as f64 * 10_000.0 / c as f64) }
+    /// How sure it was of its finished picks, how sure the prices were, and how many won: on average, in 100. The last number is how far that can be off by luck. None until there are enough.
+    pub fn sure(&self) -> Option<(f64, f64, f64, f64)> {
+        let l: Vec<[f64; 3]> = self.bets.iter().filter_map(|b| Some([b.pick.chance? as f64, b.team().each() * 100.0, if b.won()? { 100.0 } else { 0.0 }])).collect();
+        let (n, mean) = (l.len() as f64, |i: usize| l.iter().map(|x| x[i]).sum::<f64>() / l.len() as f64);
+        (l.len() >= ENOUGH).then(|| (mean(0), mean(1), mean(2), 2.0 * (mean(1) * (100.0 - mean(1)) / n).sqrt()))
+    }
     /// The finished bets, the way the luck test wants them.
     pub fn past(&self) -> Vec<Past> {
         self.bets.iter().filter_map(|b| { let r = b.result?; Some(Past { cat: b.game.cat.clone(), event: b.game.event.clone(), slug: b.game.market.clone(), title: b.game.title.clone(), pick: b.team().team.clone(), at: b.card.at, end: r.at, paid: Some(pays(r.pays, b.side) as f64 / 100.0), tale: Tale { shares: b.team().shares as f64 / 100.0, spent: b.cost() as f64 / 100.0, back: b.back()? as f64 / 100.0, ..Tale::default() } }) }).collect()
@@ -231,10 +244,7 @@ impl Season {
     /// Playing, and not only being put together or already over.
     pub fn on(&self) -> bool { self.began.is_some() && self.ended.is_none() }
     pub fn playing(&self) -> impl Iterator<Item = &Player> { self.players.iter().filter(|p| p.left.is_none()) }
-    pub fn row<'a>(&'a self, who: &'a Player) -> Row<'a> {
-        let bets = self.rounds.iter().filter_map(|r| Some((r, r.card.answers.iter().find(|a| a.player == who.id)?))).flat_map(|(r, a)| a.picks.iter().filter_map(move |p| { let side = p.side.filter(|s| *s < 2)? as usize; let game = r.card.games.iter().find(|g| g.n == p.game)?; Some(Bet { card: &r.card, game, pick: p, side, result: r.results.iter().find(|x| x.game == p.game).copied() }) })).collect();
-        Row { who, bets, start: self.start as i64 }
-    }
+    pub fn row<'a>(&'a self, who: &'a Player) -> Row<'a> { Row { who, bets: self.rounds.iter().flat_map(|r| r.bets(&who.id)).collect(), start: self.start as i64 } }
     /// The table: the most money first, and whoever left at the bottom.
     pub fn table(&self) -> Vec<Row<'_>> { let mut l: Vec<Row> = self.players.iter().map(|p| self.row(p)).collect(); l.sort_by_key(|r| (r.who.left.is_some(), -r.money())); l }
     /// Can they still pay for a whole sheet?
@@ -246,11 +256,11 @@ impl Season {
     pub fn done(&self) -> Option<i64> { self.rounds.last().and_then(|r| number(&r.card.day)).max(self.missed.last().and_then(|m| number(&m.day))) }
     /// Is it time for today's sheet? The first one doesn't wait for the clock.
     pub fn due(&self, now: i64) -> bool { let t = time::et(now); self.on() && self.done() < Some(t.n) && (self.rounds.is_empty() && self.missed.is_empty() || t.h * 60 + t.min >= self.time as i64) }
-    /// Every day before today that had no sheet gets its reason, so nobody can leave the bad ones out.
-    pub fn skip(&mut self, now: i64, why: impl Fn(i64) -> &'static str) {
-        let (Some(began), true) = (self.began, self.on()) else { return };
-        for n in self.done().map_or(time::et(began).n, |n| n + 1)..time::et(now).n { self.missed.push(Missed { day: day(n), why: why(n).into() }) }
-    }
+    /// The days before today that had no sheet and have no reason yet.
+    fn gone(&self, now: i64) -> std::ops::Range<i64> { match self.began { Some(t) if self.on() => self.done().map_or(time::et(t).n, |n| n + 1)..time::et(now).n, _ => 0..0 } }
+    pub fn behind(&self, now: i64) -> bool { !self.gone(now).is_empty() }
+    /// Each of them gets its reason, so nobody can leave the bad ones out.
+    pub fn skip(&mut self, now: i64, why: impl Fn(i64) -> &'static str) { for n in self.gone(now) { self.missed.push(Missed { day: day(n), why: why(n).into() }) } }
     /// No more answers. Whoever didn't give one is written down too.
     pub fn close(&mut self, now: i64, note: &str) {
         let names: Vec<String> = self.playing().map(|p| p.id.clone()).collect();
@@ -270,12 +280,15 @@ pub fn seat(kind: Kind) -> Player { let h = HOUSE.iter().find(|h| h.0 == kind).u
 pub fn check(s: &Season) -> Result<(), String> {
     if s.willcall_league != 1 { return Err("This file is from a newer Willcall. Get the newest one to check it.".into()) }
     if s.stake != STAKE || s.start != (START * 100.0) as u32 { return Err("The stake or the starting money isn’t the league’s.".into()) }
+    if s.players.iter().enumerate().any(|(i, p)| s.players[..i].iter().any(|x| x.id == p.id)) { return Err("Two players have the same name inside the file.".into()) }
     let mut before = s.id.clone();
     for (i, r) in s.rounds.iter().enumerate() {
+        if number(&r.card.day).is_none() { return Err("There’s a day in it that isn’t a date.".into()) }
         let (c, at) = (&r.card, |what: &str| format!("{}: {what}", short_day(&r.card.day)));
         if r.seal.is_empty() && i + 1 == s.rounds.len() { continue }
         if r.seal != seal(&before, c) { return Err(at("the seal doesn’t fit. Something in this round, or in one before it, was changed.")) }
         if i > 0 && number(&c.day) <= number(&s.rounds[i - 1].card.day) { return Err(at("the days aren’t in order.")) }
+        if c.games.iter().enumerate().any(|(i, g)| g.n as usize != i + 1) { return Err(at("the games aren’t numbered the way they should be.")) }
         if c.games.is_empty() || c.games.len() > MOST || c.at > c.until || c.games.iter().any(|g| g.start <= c.until || g.home.is_some_and(|h| h > 1)) { return Err(at("the picks weren’t closed before the games.")) }
         if c.games.iter().flat_map(|g| &g.sides).any(|x| x.shares == 0 || x.cost == 0 || x.cost > s.stake || x.price as f64 / 10_000.0 > x.full() + 0.0001) { return Err(at("a price doesn’t add up.")) }
         for (k, a) in c.answers.iter().enumerate() {
@@ -284,7 +297,7 @@ pub fn check(s: &Season) -> Result<(), String> {
             if a.picks.iter().enumerate().any(|(j, x)| a.picks[..j].iter().any(|y| y.game == x.game) || x.side.is_some_and(|x| x > 1) || !c.games.iter().any(|g| g.n == x.game)) { return Err(at(&format!("{} has a pick that can’t be.", p.name))) }
             if p.kind != Kind::Model && a.came == Came::In && a.picks != house(p.kind, &s.id, &c.day, &c.games) { return Err(at(&format!("{} didn’t play by its own rule.", p.name))) }
         }
-        if r.results.iter().any(|x| x.pays > 100 || !c.games.iter().any(|g| g.n == x.game)) { return Err(at("a result doesn’t belong to a game.")) }
+        if r.results.iter().enumerate().any(|(i, x)| x.pays > 100 || !c.games.iter().any(|g| g.n == x.game) || r.results[..i].iter().any(|y| y.game == x.game)) { return Err(at("a result doesn’t belong to a game, or is there twice.")) }
         before = r.seal.clone();
     }
     Ok(())
@@ -371,6 +384,16 @@ pub mod tests {
         assert!(s.rich("m", 10) && !s.rich("m", 101) && !s.rich("nobody", 1));
     }
     #[test]
+    fn how_sure_it_is_waits_for_enough_games() {
+        let s = season();
+        let r = s.table().into_iter().find(|r| r.who.id == "m").unwrap();
+        let (one, pick) = (r.bets[0], Pick { chance: Some(70), ..r.bets[0].pick.clone() });
+        let row = |n: usize| Row { who: r.who, start: 0, bets: (0..n).map(|i| Bet { pick: &pick, result: Some(Result_ { game: 1, pays: if i % 5 < 2 { 100 } else { 0 }, at: 1 }), ..one }).collect() }.sure();
+        // It says 70%, the price said 41%, and 40% won.
+        let (said, price, won, room) = row(100).unwrap();
+        assert!(row(49).is_none() && (said, won) == (70.0, 40.0) && (price - 41.0).abs() < 1e-9 && (room - 9.84).abs() < 0.01, "{room}");
+    }
+    #[test]
     fn a_sealed_season_cannot_be_changed_quietly() {
         let good = season();
         assert_eq!(check(&good), Ok(()));
@@ -388,7 +411,13 @@ pub mod tests {
         assert!(again(&|s| s.rounds[0].card.until = 2_000_000).contains("before the games"));
         assert!(again(&|s| s.rounds[0].card.games[0].sides[0].cost = 1).contains("price"));
         assert!(again(&|s| { let p = s.rounds[0].card.answers[3].picks[0].clone(); s.rounds[0].card.answers[3].picks.push(p) }).contains("can’t be"));
-        assert_eq!((code(&good.rounds[1].seal).len(), code("")), (9, String::new()));
+        assert!(again(&|s| s.rounds[0].card.games[1].n = 1).contains("numbered"));
+        for d in ["", "2026-12-é", "\u{1b}[2J", "9223372036854775807-12-25", "2026-99-99T"] { assert!(again(&|s| s.rounds[0].card.day = d.into()).contains("isn’t a date"), "{d}") }
+        // How games ended isn't sealed, and it still has to make sense.
+        let end = |game, pays| Result_ { game, pays, at: 7 };
+        assert!(bad(&|s| s.rounds[0].results = vec![end(1, 100), end(1, 0)]).contains("twice") && bad(&|s| s.rounds[0].results = vec![end(1, 101)]).contains("a result") && bad(&|s| s.rounds[0].results = vec![end(3, 100)]).contains("a result"));
+        assert!(bad(&|s| { let p = s.players[0].clone(); s.players.push(p) }).contains("same name"));
+        assert_eq!((code("3f9a21c477b0e15d99"), code(&good.rounds[1].seal).len(), code("")), ("3F9A-21C4-77B0-E15D".into(), 19, String::new()));
     }
     #[test]
     fn whoever_says_nothing_is_written_down() {
@@ -414,14 +443,25 @@ pub mod tests {
         s.rounds.push(Round { card: Card { day: "2026-12-25".into(), at: 0, until: 1, games: vec![], answers: vec![] }, seal: "x".into(), results: vec![] });
         assert!(!s.due(t("2026-12-25T23:00:00Z")) && !s.due(t("2026-12-26T16:59:00Z")) && s.due(t("2026-12-26T17:00:00Z")) && s.due(t("2026-12-27T04:59:00Z")));
         // Nobody opened it for three days.
+        assert!(s.behind(t("2026-12-29T15:00:00Z")) && !s.behind(t("2026-12-26T15:00:00Z")));
         s.skip(t("2026-12-29T15:00:00Z"), |n| if day(n) == "2026-12-27" { "away" } else { "closed" });
         assert_eq!(s.missed.iter().map(|m| (m.day.as_str(), m.why.as_str())).collect::<Vec<_>>(), [("2026-12-26", "closed"), ("2026-12-27", "away"), ("2026-12-28", "closed")]);
         let was = s.missed.clone();
         s.skip(t("2026-12-29T23:00:00Z"), |_| "closed");
-        assert!(s.missed == was && !s.due(t("2026-12-29T15:00:00Z")) && s.due(t("2026-12-29T17:00:00Z")));
+        assert!(s.missed == was && !s.behind(t("2026-12-29T23:00:00Z")) && !s.due(t("2026-12-29T15:00:00Z")) && s.due(t("2026-12-29T17:00:00Z")));
         s.ended = Some(0);
         s.skip(t("2027-01-29T23:00:00Z"), |_| "closed");
         assert!(s.missed == was && !s.due(t("2027-01-29T23:00:00Z")));
+    }
+    /// docs/LEAGUE.md promises that these are the words and the sheet that everyone gets.
+    #[test]
+    fn the_document_shows_what_they_get() {
+        let doc = include_str!("../docs/LEAGUE.md").replace("\r\n", "\n");
+        assert!(doc.contains(&format!("```text\n{ASK}\n```")));
+        let team = |name: &str, record: &str, price, shares| Side { team: name.into(), record: Some(record.into()), price, cost: STAKE, shares };
+        let g = Game { start: time::iso("2026-12-26T00:00:00Z").unwrap(), sides: [team("Hornets", "10-18", 4100, 23_430), team("Magic", "18-10", 6000, 16_216)], ..on(1, "Hornets", "Magic", 1, 1) };
+        let shown = doc.split("```json\n").find(|b| b.starts_with("{ \"day\"")).and_then(|b| b.split("```").next()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(shown).unwrap(), serde_json::from_str::<Value>(&sheet("2026-12-25", &[g])).unwrap());
     }
     #[test]
     fn a_sheet_has_todays_games_and_takes_turns() {
