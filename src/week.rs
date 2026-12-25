@@ -47,9 +47,11 @@ fn all(a: &Real, others: &[(String, String, Real)]) -> Option<Value> {
     let mut l: Vec<(&str, &str, &Real)> = others.iter().map(|x| (x.0.as_str(), x.1.as_str(), &x.2)).chain([("you", "You", a)]).filter(|x| x.0 == "you" || !idle(x.2)).collect();
     l.sort_by(|x, y| worth(y.2).total_cmp(&worth(x.2)));
     let most = l.iter().map(|x| x.2.history.n).max().unwrap_or(0);
+    // Seven fit: the best ones, and always the person.
+    let me = l.iter().position(|x| x.0 == "you").unwrap_or(0);
     let line = crew_line(&l.iter().map(|x| (x.1.to_string(), worth(x.2), x.2.history.n)).collect::<Vec<_>>());
     Some(json!({ "app": NAME, "name": "me-and-my-agents", "head": "Me and my agents", "when": "$10,000 each to start", "line": line, "big": "", "up": true, "stamp": if most < ENOUGH { "Could be luck" } else { "Made-up money" }, "me": portrait("you", a).json(),
-        "rows": l.iter().take(7).enumerate().map(|(i, (id, name, x))| json!({ "face": portrait(id, x).json(), "a": format!("{}. {name}", i + 1), "b": format!("{} finished bet{}", x.history.n, if x.history.n == 1 { "" } else { "s" }), "c": money(worth(x)), "up": worth(x) >= START })).collect::<Vec<_>>(),
+        "rows": l.iter().enumerate().filter(|x| x.0 == me || x.0 < if me < 7 { 7 } else { 6 }).map(|(i, (id, name, x))| json!({ "face": portrait(id, x).json(), "a": format!("{}. {}", i + 1, if *id == "you" { "Me" } else { name }), "b": format!("{} finished bet{}", x.history.n, if x.history.n == 1 { "" } else { "s" }), "c": money(worth(x)), "up": worth(x) >= START })).collect::<Vec<_>>(),
         "foot": if most < ENOUGH { format!("It takes {ENOUGH} finished games before this says anything.") } else { "The same real prices for everyone.".into() } }))
 }
 
@@ -109,5 +111,9 @@ mod tests {
         assert!(all(&account(&[]), &[("codex".into(), "Codex".into(), account(&[]))]).is_none());
         let p = all(&account(&[]), &[("codex".into(), "<b>Codex</b>".into(), account(&[(NOW - 5, Some(1.0), 40.0, 100.0)]))]).unwrap();
         assert!(p["foot"].as_str().unwrap().contains("50 finished games") && p["rows"][0]["a"].as_str().unwrap().starts_with("1. "));
+        let ten: Vec<_> = (0..9).map(|i| { let mut a = account(&[(NOW - 5, Some(1.0), 40.0, 100.0)]); a.seen = Some(crate::exchange::Whole { cash: START + 1.0 + i as f64, tied: 0.0, held: vec![] }); (format!("a{i}"), format!("Agent {i}"), a) }).collect();
+        assert_eq!(all(&account(&[]), &ten).unwrap()["rows"].as_array().unwrap().iter().map(|r| r["a"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["1. Agent 8", "2. Agent 7", "3. Agent 6", "4. Agent 5", "5. Agent 4", "6. Agent 3", "10. Me"]);
+        // Whoever reads it would think “You” is them.
+        assert!(p.to_string().contains(". Me\"") && !p.to_string().contains("You"));
     }
 }
