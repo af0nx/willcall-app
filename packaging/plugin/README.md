@@ -25,7 +25,7 @@ In Codex they’re in the list you get when you type `$`. Or just ask.
 
 ## What it does on your computer
 
-The first question opens Willcall, without a window. It asks Polymarket US for public prices and talks to nobody else. It stays open after your agent closes, so waiting orders are still watched. Say “open Willcall” to see its page. **Quit Willcall** at the bottom of it closes it.
+The first question opens Willcall, without a window. It asks Polymarket US for public prices, and talks to nobody else unless you set that up. It stays open after your agent closes, so waiting orders are still watched. Say “open Willcall” to see its page. **Quit Willcall** at the bottom of it closes it.
 
 What your agent reads here goes to the company that runs your agent.
 
