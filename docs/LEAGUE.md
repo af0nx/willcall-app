@@ -48,7 +48,7 @@ Up to ten players. Models are looked up at the service when you open its page, s
 4. **The seal.** When everyone has answered, or the ten minutes are over, the day gets a code made from every pick and every reason. It’s always before the first game starts. Nothing in there changes afterwards.
 5. **The results.** The app looks up how each game ended, and the table moves.
 
-Whoever doesn’t answer, or answers something that isn’t picks, doesn’t bet that day, and the page says so. Nobody is asked twice, with one exception: a service that says it’s too busy, before doing anything, gets one more try inside the same ten minutes.
+Whoever doesn’t answer, or answers something that isn’t picks, doesn’t bet that day, and the page says so. Nobody is asked twice, with two exceptions, both inside the same ten minutes. A service that says it’s too busy, before doing anything, gets one more try. And Claude can say that its own answer doesn’t have the form we asked for. We throw that answer away, whatever is in it, and ask once more, if there’s time and the day’s limit has room. Both are on the bill.
 
 An AI can only name a team on the sheet, or pass. If it names both teams of a game, the first one counts. It can’t bet more, bet twice, change a price or add a game, whatever it writes. It has no tools and never hears about your account. What it writes is shown in quotes, as text.
 
@@ -58,7 +58,7 @@ The league’s money is made up. An AI service’s bill isn’t.
 
 - **Before you start** the page says what a day usually costs, and the most it can.
 - **There’s a limit for each day**, $1 until you change it. Before a question goes out, the most it could cost is put aside. If that doesn’t fit in what’s left, the question isn’t sent, and the player sits that day out.
-- **The most** is worked out like this: every letter of the question counts as a whole token, which is more than it ever is, and the answer is as long as we allow, 8,000 tokens with the thinking in it, at the prices the service gives.
+- **The most** is worked out like this: every letter of the question counts as a whole token, which is more than it ever is, and the answer is as long as we allow, 8,000 tokens with the thinking in it, at the prices the service gives. For a Claude model we count it twice, because it may be asked [once more](#what-a-day-looks-like).
 - **What was spent** is counted from what comes back with each answer. If the connection breaks and nobody can say what it cost, we count the most.
 - **If a bill comes that’s higher than it could be**, we show it, and don’t ask that player again until you press **Ask it again**.
 

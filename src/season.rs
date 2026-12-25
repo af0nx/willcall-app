@@ -31,8 +31,9 @@ impl Desk {
     /// Answers are still coming.
     pub fn open(&self) -> bool { self.season.last().is_some_and(|r| r.seal.is_empty()) }
     fn asked(&self) -> impl Iterator<Item = &Line> { self.season.playing().filter(|p| !self.stopped.contains_key(&p.id)).filter_map(|p| self.lines.get(&p.id)) }
-    /// The most a day can cost with these players, and what it usually does.
+    /// What a day has to have room for with these players, the most it can cost, and what it usually does.
     pub fn most(&self) -> u64 { self.asked().map(|l| l.most(TYPICAL)).sum() }
+    pub fn worst(&self) -> u64 { self.asked().map(|l| l.day(TYPICAL)).sum::<u64>().min(self.limit) }
     pub fn usual(&self) -> u64 { self.asked().map(|l| l.usual(TYPICAL)).sum() }
     pub fn spent(&self) -> u64 { self.days.values().map(Purse::all).sum() }
     /// Put the most a question can cost aside. False: with it the day could pass its limit, so it isn't asked.
@@ -41,6 +42,15 @@ impl Desk {
         let p = self.days.entry(day.into()).or_default();
         if p.all() + most > self.limit { return false }
         p.held.insert(id.into(), most);
+        true
+    }
+    /// Room for a second question to the same player. What its first answer cost stays in what's put aside, so the day still adds up if the app stops here. False: the day could pass its limit, or that bill was too high already.
+    fn hold_more(&mut self, day: &str, id: &str, first: u64, most: u64) -> bool {
+        if first + most == 0 { return true }
+        let p = self.days.entry(day.into()).or_default();
+        let was = p.held.get(id).copied().unwrap_or(0);
+        if first > was || p.all() - was + first + most > self.limit { return false }
+        p.held.insert(id.into(), first + most);
         true
     }
     /// The bill takes the place of what was put aside. One that nobody can tell us counts as the most it can be, and one over that ends the questions to this player.
@@ -101,7 +111,7 @@ impl Desk {
         self.still()?;
         if self.season.playing().count() >= SEATS { return Err(format!("{SEATS} players is the most. Take one out first.")) }
         let with = self.most() + line.as_ref().map_or(0, |l| l.most(TYPICAL));
-        if with > self.limit && line.as_ref().is_some_and(|l| !l.free()) { return Err(format!("With it, a day could cost up to {}, and your limit is {}. Pick a cheaper one, or raise the limit first.", cost(with), cost(self.limit))) }
+        if with > self.limit && line.as_ref().is_some_and(|l| !l.free()) { return Err(format!("With it, one question to everyone could cost {}, and your limit is {} a day. Pick a cheaper one, or raise the limit first.", cost(with), cost(self.limit))) }
         let same = |p: &Player| p.kind == kind && (kind != Kind::Model || self.lines.get(&p.id).zip(line.as_ref()).is_some_and(|(a, b)| a.service == b.service && a.base == b.base && a.model == b.model));
         let id = match self.season.players.iter().position(same) {
             Some(i) if self.season.players[i].left.is_none() => return Err(format!("{} is in already.", self.season.players[i].name)),
@@ -276,19 +286,28 @@ async fn round(e: &App) -> Result<(), &'static str> {
     Ok(())
 }
 async fn one(e: &App, day: &str, id: &str, line: &Line, sheet: &str, until: i64) {
-    let (said, bill) = question(e, line, sheet, until).await;
+    let (said, bill) = question(e, day, id, line, sheet, until).await;
     let _ = e.league.change(|d| { d.enter(day, id, now(), said, bill); Ok(()) });
 }
-/// The question itself. Only a service that said no before it did anything is asked a second time.
-async fn question(e: &App, l: &Line, sheet: &str, until: i64) -> (Result<String, String>, Bill) {
+/// The question itself. There's a second one only when the service said no before it did anything, or when Claude says that its answer isn't in the form we asked for. Never a third.
+async fn question(e: &App, day: &str, id: &str, l: &Line, sheet: &str, until: i64) -> (Result<String, String>, Bill) {
     let key = if l.keyed { match brains::key(&l.service, &l.at()).await { Ok(Some(k)) => Some(k), Ok(None) => return (Err(format!("There’s no key for {} on this computer.", brains::mid(l.who()))), Bill::Nothing), Err(_) => return (Err("This computer’s password store didn’t open.".into()), Bill::Nothing) } } else { None };
+    // What an answer that was thrown away cost, in dollars.
+    let mut first = 0.0;
     for last in [false, true] {
-        let Ok(left) = u64::try_from(until - now()) else { break };
+        let t = now();
+        let Ok(left) = u64::try_from(until - t) else { break };
         let (r, bill) = brains::ask(l, key.as_ref(), sheet, Duration::from_millis(left)).await;
         if matches!(r, Err(Fault::Busy | Fault::Nobody)) && bill == Bill::Nothing && !last { tokio::time::sleep(e.m.secs(20.0)).await; continue }
-        return (r.map_err(|f| f.says(l.who())), bill)
+        // Only with as much time left as this one took, or the second one would be paid for and come too late.
+        if r == Err(Fault::Shape) && l.again() && !last && until - now() > now() - t {
+            let most = l.most(sheet.len() + ASK.len());
+            let had = match bill { Bill::Nothing => 0, Bill::Cost(c) => micro(c), Bill::Unsaid => most };
+            if e.league.change(|d| Ok(d.hold_more(day, id, had, most))) == Ok(true) { first = had as f64 / 1e6; continue }
+        }
+        return (r.map_err(|f| f.says(l.who())), bill.and(first))
     }
-    (Err(Fault::Late.says("")), Bill::Nothing)
+    (Err(Fault::Late.says("")), Bill::Nothing.and(first))
 }
 /// What OpenRouter's models cost today. When it doesn't say, the old price stands, and the question itself forbids a higher one.
 async fn renew(e: &App) {
@@ -375,7 +394,7 @@ async fn tryout(e: &App, line: &Line) -> Result<(), String> {
     let sheet = league::sheet(&day, &games);
     let most = line.most(sheet.len() + ASK.len());
     if !e.league.change(|d| Ok(d.hold(&day, "tryout", most)))? { return Err(format!("Trying it could cost {}, and that would pass your limit for today.", cost(most))) }
-    let (said, bill) = question(e, line, &sheet, t + 15_000).await;
+    let (said, bill) = question(e, &day, "tryout", line, &sheet, t + 15_000).await;
     e.league.change(|d| { d.paid(&day, "tryout", bill); d.stopped.remove("tryout"); Ok(()) })?;
     match said {
         Err(why) if why != Fault::Late.says("") => Err(format!("We sent it a made-up sheet, and it didn’t work. {why} It isn’t in the league.")),
@@ -449,6 +468,36 @@ mod tests {
         assert_eq!((d.days["2026-12-25"].clone(), came(&d, "dear").spent, came(&d, "dear").picks.len()), (Purse { spent: 50_000, held: BTreeMap::new() }, 50_000, 1));
         // The next one would fit now, and one that could cost more than what's left doesn't.
         assert!(d.hold("2026-12-25", "x", 140_000) && !d.hold("2026-12-25", "y", 1) && d.hold("2026-12-25", "free", 0) && d.hold("2026-12-26", "y", 190_000));
+    }
+    #[test]
+    fn a_second_question_only_goes_out_when_the_day_has_room_for_it() {
+        const DAY: &str = "2026-12-25";
+        // One answer that cost 5¢ was thrown away, and another can cost 18.88¢.
+        let after = |limit: u64, first: u64| { let mut d = Desk { limit, ..desk() }; d.deal(card(DAY), TYPICAL); let ok = d.hold_more(DAY, "dear", first, 188_800); (d, ok) };
+        let (d, ok) = after(243_520, 50_000);
+        assert!(ok && d.days[DAY].all() == 50_000 + 188_800 + 4_720);
+        // A cent less, and it isn't asked. Everything stays the way it was.
+        let (less, ok) = after(243_519, 50_000);
+        assert!(!ok && less.days[DAY].all() == 188_800 + 4_720);
+        // A first bill that was too high already ends the questions.
+        assert!(!after(1_000_000, 188_801).1);
+        // Both are on the bill, and together they aren't over the most.
+        let mut both = d.clone();
+        both.enter(DAY, "dear", 200, Ok(OK.into()), Bill::Cost(0.06).and(0.05));
+        assert!(came(&both, "dear").spent == 110_000 && both.stopped.is_empty() && both.days[DAY].spent == 110_000);
+        // Nobody knows what the second one cost, and the app stopped before anyone could say.
+        let mut lost = d.clone();
+        lost.enter(DAY, "dear", 200, Err("x".into()), Bill::Unsaid.and(0.05));
+        let mut crash = d;
+        crash.mend(900);
+        assert!(came(&lost, "dear").spent == 238_800 && came(&crash, "dear").spent == 238_800 && league::check(&crash.season) == Ok(()));
+        // Free is free, and leaves no trace. One that sent a bill all the same isn't.
+        let mut free = Desk::default();
+        assert!(free.hold_more(DAY, "x", 0, 0) && free.days.is_empty() && !free.hold_more(DAY, "x", 5, 0));
+        // What the page promises has the second question in it, and never more than the limit.
+        let mut d = Desk::default();
+        d.join("Claude", Kind::Model, Some(Line { service: "anthropic".into(), ..line("claude-x", (4.0, 20.0)) })).unwrap();
+        assert_eq!((d.most(), d.worst(), Desk { limit: 300_000, ..d.clone() }.worst()), (188_800, 377_600, 300_000));
     }
     #[test]
     fn a_bill_nobody_knows_counts_as_the_most_and_one_over_it_ends_the_questions() {

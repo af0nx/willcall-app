@@ -189,10 +189,10 @@ fn seats(d: &Desk) -> Html {
         @let out: Vec<_> = HOUSE.iter().filter(|h| !s.playing().any(|p| p.kind == h.0)).collect();
         div.row { @if s.playing().count() < SEATS { a.btn href="/league/add" { "Add an AI" } @for h in out { button.btn type="button" data-do={ "/api/league/house/" (h.1) } { "Add “" (h.2) "”" } } } @else { p.sm.mut { (SEATS) " is the most." } } } }
 }
-fn price(l: &Line) -> String { if l.free() { "Free.".into() } else { format!("Usually about {} a day, and never more than {}.", cost(l.usual(TYPICAL)), cost(l.most(TYPICAL))) } }
+fn price(l: &Line) -> String { if l.free() { "Free.".into() } else { format!("Usually about {} a day, and never more than {}.", cost(l.usual(TYPICAL)), cost(l.day(TYPICAL))) } }
 /// What a day costs, before anything is asked.
 fn bill(d: &Desk) -> Html { let (most, usual) = (d.most(), d.usual()); html! {
-    @if most == 0 { p { "Nothing. These players are free." } } @else { p { "Usually about " b { (cost(usual)) } ", and never more than " b { (cost(most.min(d.limit))) } ". If it runs every day, that’s about " (cost(usual * 30)) " a month." } }
+    @if most == 0 { p { "Nothing. These players are free." } } @else { p { "Usually about " b { (cost(usual)) } ", and never more than " b { (cost(d.worst())) } ". If it runs every day, that’s about " (cost(usual * 30)) " a month." } }
     @if most > d.limit { p.note.down { "Together they can cost " (cost(most)) " a day, which is over your limit. Whoever doesn’t fit sits that day out." } } } }
 fn limit(d: &Desk) -> Html { html! { form.row data-do="/api/league/limit" { label { "Never spend more than this in a day" span.unit { i { "$" } input data-j="usd:num" inputmode="decimal" autocomplete="off" required value=(money(d.limit as f64 / 1e6).replace(['$', ','], "")); } } button.btn.low type="submit" { "Save" } } } }
 fn dials(d: &Desk) -> Html {
