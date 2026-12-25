@@ -4,7 +4,7 @@
 :root { --stock: light-dark(#f8d3d9, #562536); --stub: 9.75rem; --ease: cubic-bezier(.2, .7, .2, 1) }
 
 /* the top: one row on a computer, and one that slides on a phone */
-.bar { position: relative; flex-wrap: nowrap; margin-bottom: 7px } .bar nav { min-width: 0; overflow-x: auto; scrollbar-width: none } .bar nav a { white-space: nowrap; flex: none } .bar nav a:focus-visible { outline-offset: -4px }
+.bar { position: relative; flex-wrap: nowrap; margin-bottom: 7px } .bar nav { min-width: 0; overflow-x: auto; scrollbar-width: none } .bar nav::-webkit-scrollbar { display: none } .bar nav a { white-space: nowrap; flex: none } .bar nav a:focus-visible { outline-offset: -4px }
 .bar::after { content: ""; position: absolute; inset: 100% 0 auto; height: 7px; background: radial-gradient(circle at 50% 0, var(--velvet) 6.6px, #0000 7.2px) 50% 0 / 14px 7px repeat-x; pointer-events: none }
 .bar > .cash { margin-left: auto; align-self: center; background: none; border: 1px solid #f3d3dc99; color: #fff; padding: 5px 8px } .bar > .cash.play { border-style: dashed }
 
