@@ -32,10 +32,12 @@ export function soft(main, next, sent) {
   if (!still.matches && order !== [...is.keys()].join()) for (const x of $$('.crew [data-key]', main)) { const d = (was.get(key(x)) ?? is.get(key(x))) - is.get(key(x)); if (d) x.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.2, .7, .2, 1)' }); }
   moments();
 }
+/** What the browser remembers of a moment: a number, so nothing about anyone's bets stays there after they delete the program and its folder. */
+const mark = (x) => [...x.dataset.once].reduce((n, c) => Math.imul(n, 31) + c.codePointAt() | 0, 7);
 /** What's new gets its one second, the first time it's seen and never again. */
 export function moments() {
-  let old = []; try { old = JSON.parse(localStorage.once || '[]'); } catch {} const l = $$('[data-once]').filter((x) => !old.includes(x.dataset.once)); if (!l.length) return;
-  for (const x of l) x.classList.add('now'); try { localStorage.once = JSON.stringify([...old, ...l.map((x) => x.dataset.once)].slice(-200)); } catch {}
+  let old = []; try { old = JSON.parse(localStorage.once || '[]'); } catch {} const l = $$('[data-once]').filter((x) => !old.includes(mark(x))); if (!l.length) return;
+  for (const x of l) x.classList.add('now'); try { localStorage.once = JSON.stringify([...old, ...l.map(mark)].slice(-200)); } catch {}
 }
 moments();
 
