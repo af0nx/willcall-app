@@ -15,8 +15,8 @@ export async function exchange({ port, pace = 1 } = {}) {
 
   /* ---------- markets ---------- */
   /** bids and asks: [price, shares] of everyone who isn't our customer. */
-  X.game = (lg, name, away, home, start, bids, asks, { tick = .01, min = .01 } = {}) => {
-    const slug = 'aec-' + name, side = (t, long, o) => ({ long, description: t, team: { name: 'City ' + t, alias: t, ordering: o, record: '10-18' } });
+  X.game = (lg, name, away, home, start, bids, asks, { tick = .01, min = .01, /* what else the feed says about each team: letters, colors, anything */ kit = {} } = {}) => {
+    const slug = 'aec-' + name, side = (t, long, o) => ({ long, description: t, team: { name: 'City ' + t, alias: t, ordering: o, record: '10-18', ...kit[o] } });
     (E[lg] ??= []).push({ slug: name, title: away + ' vs. ' + home, startTime: new Date(start).toISOString(), markets: [{ slug, orderPriceMinTickSize: tick, minimumTradeQty: min, feeCoefficient: .11, marketSides: [side(away, true, 'away'), side(home, false, 'home')] }] });
     M[slug] = { slug, tick: P(tick), min: Q(min), state: 'MARKET_STATE_OPEN', settle: null, last: P(asks[0]?.[0] ?? .5), lastQty: 0, shares: 100000 }; X.crowd(slug, bids, asks); return M[slug];
   };
@@ -60,6 +60,8 @@ export async function exchange({ port, pace = 1 } = {}) {
   X.settle = (slug, v) => { const m = M[slug]; m.state = 'MARKET_STATE_TERMINATED'; m.settle = v; m.last = P(v); for (const o of Object.values(O)) if (o.slug === slug) leave(o, 'EXPIRED'); for (const a of Object.values(A)) if (a.pos?.[slug]) { a.cash += a.pos[slug].net * P(v); delete a.pos[slug]; } m.bids = []; m.asks = []; };
   /** A game gets a new time. */
   X.start = (name, t) => { for (const l of Object.values(E)) for (const e of l) if (e.slug === name) e.startTime = new Date(t).toISOString(); };
+  /** A game being played, the way their lists say it: the score with the visitors first, the part of the game and what's left of it. */
+  X.play = (name, score, period, elapsed = '', ended = false) => { for (const l of Object.values(E)) for (const e of l) if (e.slug === name) Object.assign(e, { score, period, elapsed, live: !ended, ended }); };
   X.cancelAll = () => { for (const o of Object.values(O)) leave(o, 'CANCELED'); };
   X.leave = leave; X.open = (a) => of(a).filter(open); X.orders = of;
   /** The truth about one account, in dollars and shares. */

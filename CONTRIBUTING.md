@@ -29,7 +29,13 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
 | `src/pages.rs`, `src/ui/` | The pages. No framework and no build step |
-| `src/welcome.rs` | What someone sees first: the next games, how last night ended, and what’s wrong when something is |
+| `src/tonight.rs` | The first page: what’s riding, the score, what it takes, and the next games. It never waits for the exchange |
+| `src/morning.rs` | Coming back: how the night ended, in three lines, with one thing worth knowing. It never says to bet more, and a test reads it for that |
+| `src/faces.rs` | Faces for teams, agents and you, drawn by us. Nobody’s logo |
+| `src/week.rs`, `src/ui/picture.js` | A picture of your week or your agents, drawn in your browser |
+| `src/how.rs` | “How it works” |
+| `src/welcome.rs` | What’s wrong with this computer or the connection, in words |
+| `tests/nights.mjs` | The nights of someone who practices. `rehearsal.mjs` runs them, and `browser.mjs` runs the part that needs eyes |
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
 
