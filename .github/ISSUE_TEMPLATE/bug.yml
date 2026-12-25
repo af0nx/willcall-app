@@ -1,0 +1,37 @@
+name: Something doesn’t work
+description: It broke, it’s wrong, or it’s confusing
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. **Never paste an address with a long code in it, an agent’s secret, or a key.** If it could hurt someone, use [this private form](https://github.com/af0nx/willcall-app/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got. A picture of the page helps.
+    validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options: [Mac, Windows, Linux]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of Willcall
+      description: It’s at the bottom of every page, or type `willcall --version`.
+      placeholder: 0.3.0
+    validations: { required: true }
+  - type: dropdown
+    id: got
+    attributes:
+      label: How did you get it?
+      options: [The one line in a terminal, A download, Claude Desktop, The plugin for Claude Code, The plugin for Codex, Homebrew or Scoop or winget or the AUR, I built it]
+  - type: input
+    id: agent
+    attributes:
+      label: If an agent was part of it, which one?
+      placeholder: Claude Code

@@ -1,0 +1,21 @@
+name: An idea
+description: Something Willcall should do, or do better
+labels: [idea]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What are you trying to do?
+      description: The thing you want to get done, before how to do it.
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes:
+      label: How do you do it today?
+      description: Or why you can’t.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Do you want to make it?
+      options:
+        - label: Yes, tell me where to start
