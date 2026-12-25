@@ -7,6 +7,7 @@ mod door;
 mod exchange;
 mod house;
 mod lab;
+mod league;
 mod makers;
 mod market;
 mod notebook;
