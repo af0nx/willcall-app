@@ -15,6 +15,10 @@ function make(program) {
 }
 const good = make(bin);
 
+/* GitHub's machines have libraries that other people's computers don't, so a program that borrows one opens there and nowhere else */
+const asks = win ? fs.readFileSync(bin, 'latin1').match(/\b[\w.-]+\.dll\b/gi) ?? [] : [...spawnSync(...(mac ? ['otool', ['-L', bin]] : ['ldd', [bin]]), { encoding: 'utf8' }).stdout.matchAll(/^\s+(\S+)/gm)].map((x) => x[1]), known = win ? /^(?!.*(vcruntime|msvcp|libgcc|libstdc|libwinpthread))/i : mac ? /^\/(usr\/lib|System\/Library)\// : /^(\/lib\S*\/)?(linux-vdso|ld-linux\S*|lib(c|m|gcc_s))\.so/;
+is('it borrows nothing that a computer may not have', asks.length > 1 && asks.every((x) => known.test(x)), asks.filter((x) => !known.test(x)));
+
 /* GitHub */
 const G = {}, calm = () => Object.assign(G, { file: good, sums: null, to: (b) => `${b}/releases/tag/v${V}`, built: [200, '{\n  "attestations": [\n    {\n      "bundle": {}\n    }\n  ]\n}'], asked: [] }); calm();
 const srv = http.createServer((q, r) => { G.asked.push(q.url); const base = `http://127.0.0.1:${srv.address().port}/${repo}`, say = (s, b = '', h = {}) => { r.writeHead(s, h); r.end(b); }; const u = q.url;

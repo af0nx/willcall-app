@@ -15,6 +15,7 @@ The newest is at the top. Everything here is practice money: no version can plac
 - **Look for a new version** is a button at the bottom of every page. Willcall still never looks by itself.
 - **One press adds it** to Cursor, VS Code or LM Studio, from the Your agents page.
 - The Linux download opens on older systems too: Ubuntu 22.04, Debian 12 and anything newer.
+- The Windows download opens on a new computer too. Before, it could ask for a Microsoft file, `VCRUNTIME140.dll`.
 
 ## 0.2.1
 

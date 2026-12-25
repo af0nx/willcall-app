@@ -1,6 +1,6 @@
 # Working on Willcall
 
-You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. There’s nothing else to install, and no account to make.
+You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.org) 22 or newer. There’s nothing else to install, and no account to make.
 
     cargo run                        # the app, with practice money and live prices
     node tests/stage.mjs             # the app on a made-up exchange, where prices move all the time

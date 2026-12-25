@@ -1,0 +1,8 @@
+# The program takes everything with it, so it also opens on a computer where nobody ever built anything.
+[env]
+# Or it borrows this library from the computer that builds it, when it's there.
+AWS_LC_SYS_USE_SYSTEM = "0"
+
+# Or Windows asks for Microsoft's VCRUNTIME140.dll, which a new computer may not have.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
