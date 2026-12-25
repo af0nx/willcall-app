@@ -12,7 +12,7 @@ main() {
   title='Willcall'; id='willcall'; repo='af0nx/willcall-app'
   github=https://github.com/$repo; api=https://api.github.com/repos/$repo; only='=https'; apps=/Applications
   # The tests put a made-up GitHub on this same computer. No other address is taken.
-  case "${INSTALL_TEST_SITE:-}" in http://127.0.0.1:[0-9]*) github=$INSTALL_TEST_SITE/$repo; api=$INSTALL_TEST_SITE/repos/$repo; only='=http'; apps=$HOME/Applications;; esac
+  site=${INSTALL_TEST_SITE:-}; case ${site#http://127.0.0.1:} in "$site" | '' | *[!0-9]*) ;; *) github=$site/$repo; api=$site/repos/$repo; only='=http'; apps=$HOME/Applications;; esac
   bin=$HOME/.local/bin; lib=$HOME/.local/lib/$id; share=${XDG_DATA_HOME:-$HOME/.local/share}; menu=$share/applications/$id.desktop; icon=$share/icons/hicolor/512x512/apps/$id.png
   os=$(uname -s); [ -w "$apps" ] || apps=$HOME/Applications; [ ! -d "$HOME/Applications/$title.app" ] || apps=$HOME/Applications; app=$apps/$title.app
   want=; start=yes; for a in "$@"; do case $a in remove) remove; return;; --no-open) start=no;; *) want=${a#v};; esac; done

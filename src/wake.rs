@@ -27,5 +27,16 @@ fn start(me: &Path) -> std::io::Result<Child> {
     if let Some(d) = me.parent() { c.current_dir(d); }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    #[cfg(windows)]
+    keep();
     c.spawn()
+}
+/// On Windows a new program also gets the pipes its parent was given. The agent would wait for them to close for as long as Willcall is open.
+#[cfg(windows)]
+fn keep() {
+    use std::{ffi::c_void, io::{stderr, stdin, stdout}, os::windows::io::AsRawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" { fn SetHandleInformation(handle: *mut c_void, which: u32, to: u32) -> i32; }
+    // 1 is HANDLE_FLAG_INHERIT. If we were given none, there’s nothing to change.
+    for h in [stdin().as_raw_handle(), stdout().as_raw_handle(), stderr().as_raw_handle()] { unsafe { SetHandleInformation(h, 1, 0); } }
 }
