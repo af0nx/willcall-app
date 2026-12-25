@@ -107,6 +107,19 @@ pub fn you(m: Mood) -> Face {
     shapes.extend(looks(m, "#2a0713", 27));
     Face { shapes, word: String::new(), ink: "#ffffff" }
 }
+/// The color an agent's robot wears, for whoever has to tell a few of them apart.
+pub fn coat(id: &str) -> &'static str { COATS[seed(id) % COATS.len()].0 }
+/// The three that need no brain. A penny in the air, for whoever tosses one.
+pub fn penny(m: Mood) -> Face { drawn(&[("#1d5a49", CARD), ("#7fc4a8", "M5.5 14C2.5 20.5 2.5 29.5 5.5 36L7.6 35C5 29 5 21 7.6 15ZM42.5 14C45.5 20.5 45.5 29.5 42.5 36L40.4 35C43 29 43 21 40.4 15Z"), ("#8a4116", "M9 27a15 15 0 1 0 30 0a15 15 0 1 0-30 0Z"), ("#c96f33", "M9 24.5a15 15 0 1 0 30 0a15 15 0 1 0-30 0Z"), ("#f0a367", "M11.8 24.5a12.2 12.2 0 1 0 24.4 0a12.2 12.2 0 1 0-24.4 0Z")], m, 23) }
+/// A foam finger, for whoever is with the favorite every time.
+pub fn finger(m: Mood) -> Face { drawn(&[("#24439b", CARD), ("#ffb52e", "M13 9.5A4.5 4.5 0 0 1 22 9.5V19H34A4.5 4.5 0 0 1 38.5 23.5V37A7 7 0 0 1 31.5 44H18A7 7 0 0 1 11 37V24Q11 21 13 20Z"), ("#d98a00", "M24 19H25.6V23.5H24ZM30 19H31.6V23.5H30Z")], m, 30) }
+/// A house, for whoever is with the home team.
+pub fn house(m: Mood) -> Face { drawn(&[("#3f7a3a", CARD), ("#8c2f1b", "M32 8H37V20H32Z"), ("#fff1dc", "M9.5 21H38.5V42H9.5Z"), ("#c8442a", "M24 5L44.5 23.5H3.5Z")], m, 29) }
+fn drawn(parts: &[(&str, &str)], m: Mood, y: i32) -> Face {
+    let mut shapes: Vec<(String, String)> = parts.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    shapes.extend(looks(m, "#2a0713", y));
+    Face { shapes, word: String::new(), ink: "#ffffff" }
+}
 
 impl Face {
     /// Only decoration: whoever can't see it has the name right next to it.
@@ -156,5 +169,9 @@ mod tests {
         let all: std::collections::HashSet<String> = ["claude", "codex", "gemini", "scout", "hunch", "coin-flip-py", "cursor", "my-script", "claude-2", "claude-3"].iter().map(|x| format!("{:?}", &agent(x, Mood::Calm).shapes[..3])).collect();
         assert!(all.len() >= 9, "{}", all.len());
         assert!(!all.contains(&format!("{:?}", &you(Mood::Calm).shapes[..3])));
+        assert_eq!(coat("claude"), agent("claude", Mood::Up).shapes[0].0);
+        // The three without a brain don't look like a robot, like the person or like each other, and they feel things too.
+        let three = [penny, finger, house].map(|f| { assert!(f(Mood::Up) != f(Mood::Down) && f(Mood::Asleep) != f(Mood::Calm)); f(Mood::Calm).shapes[0].0.clone() });
+        assert!(three.iter().all(|c| !COATS.iter().any(|x| x.0 == c) && *c != you(Mood::Calm).shapes[0].0) && three[0] != three[1] && three[1] != three[2] && three[0] != three[2]);
     }
 }

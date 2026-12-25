@@ -1,6 +1,6 @@
 //! The league's pages: the table people show around, what the players don't agree on today, how last night went, and who's in.
 //! What a model wrote is somebody else's words. It's drawn as text, in quotes, and never as anything else.
-use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, faces::{self, Mood}, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
+use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, faces::{self, Face, Mood}, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
 use axum::{Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use serde::Deserialize;
@@ -21,6 +21,20 @@ fn tally(r: &Row) -> String { if r.over() > 0 { record(r) } else if r.open() > 0
 /// Its place in the table. The same money is the same place, and nobody has one before a game is over.
 fn place(s: &Season, t: &[Row], r: &Row) -> String { if s.finished() == 0 || r.who.left.is_some() { String::new() } else { (1 + t.iter().filter(|x| x.who.left.is_none() && x.money() > r.money()).count()).to_string() } }
 /// 12:00 PM, for minutes after midnight.
+/// Happy when it's ahead and sad when it's behind. Less than $5 moves nobody, and whoever is out is asleep.
+fn mood(made: i64) -> Mood { match made { 501.. => Mood::Up, ..=-501 => Mood::Down, _ => Mood::Calm } }
+fn feels(r: &Row) -> Mood { if r.who.left.is_some() { Mood::Asleep } else { mood(r.made()) } }
+/// Three players have a face of their own, and an AI is a robot. Two robots of the same color look like one, so whoever came later changes.
+fn face(s: &Season, p: &Player, m: Mood) -> Face {
+    match p.kind { Kind::Coin => return faces::penny(m), Kind::Favorite => return faces::finger(m), Kind::Home => return faces::house(m), Kind::Model => {} }
+    let mut worn: Vec<&str> = vec![];
+    for x in s.players.iter().filter(|x| x.kind == Kind::Model) {
+        let id = (0..60).map(|i| if i == 0 { x.id.clone() } else { format!("{} {i}", x.id) }).find(|i| !worn.contains(&faces::coat(i))).unwrap_or_else(|| x.id.clone());
+        if x.id == p.id { return faces::agent(&id, m) }
+        worn.push(faces::coat(&id));
+    }
+    faces::agent(&p.id, m)
+}
 fn hour(min: u32) -> String { format!("{}:{:02} {}", (min / 60 + 11) % 12 + 1, min % 60, if min < 720 { "AM" } else { "PM" }) }
 
 /* ---------- in words ---------- */
@@ -38,13 +52,17 @@ fn headline(s: &Season) -> String {
 }
 /// The most finished games any player has. Until that's enough, nobody can say anything.
 fn games(s: &Season) -> usize { s.players.iter().map(|p| s.row(p).over()).max().unwrap_or(0) }
-/// Luck, in plain words, under every table and in every picture.
-fn caveat(e: &App, s: &Season) -> String {
+/// Whoever does better than luck explains, once there are enough games to say so.
+fn good(e: &App, s: &Season) -> Vec<String> {
+    if games(s) < ENOUGH { return vec![] }
+    let (t, tries) = (s.table(), tries(s));
+    t.iter().filter(|r| e.league.verdict(&s.id, r, tries).word == Word::More).map(|r| called(r.who)).collect()
+}
+/// Luck, in plain words, under every table and in every text to post.
+fn caveat(s: &Season, good: &[String]) -> String {
     let n = games(s);
     if n == 0 { return format!("No game is over yet, and it takes {ENOUGH} before a table says anything.") }
     if n < ENOUGH { return format!("It could all be luck. It takes {ENOUGH} finished games before a table says anything, and we’re at {n}.") }
-    let (t, tries) = (s.table(), tries(s));
-    let good: Vec<String> = t.iter().filter(|r| e.league.verdict(&s.id, r, tries).word == Word::More).map(|r| called(r.who)).collect();
     if good.is_empty() { "Luck can explain everyone who’s ahead.".into() } else { format!("{} {} doing better than luck easily explains, so far.", both(&good.iter().map(String::as_str).collect::<Vec<_>>()), if good.len() == 1 { "is" } else { "are" }) }
 }
 fn tries(s: &Season) -> usize { s.players.iter().filter(|p| s.row(p).over() > 0).count().max(1) }
@@ -57,11 +75,12 @@ fn post(s: &Season, luck: &str) -> String {
     if let Some(r) = s.last().filter(|r| !r.seal.is_empty()) { o.push(format!("{} picks are sealed: {}", short_day(&r.card.day), code(&r.seal))) }
     o.join("\n")
 }
-/// What the picture shows. The page's own script draws it.
-fn card(s: &Season, luck: &str) -> String {
-    let t = s.table();
-    let rows: Vec<_> = t.iter().filter(|r| r.who.left.is_none()).map(|r| json!({ "place": place(s, &t, r), "name": r.who.name, "money": round(r.money()), "gain": if r.over() > 0 { format!("{}{}", if r.made() > 0 { "+" } else { "" }, round(r.made())) } else { String::new() }, "up": r.made().signum(), "record": tally(r) })).collect();
-    json!({ "title": headline(s), "under": format!("Day {} of my AI betting league. Same games, same prices, $10,000 each.", s.rounds.len()), "rows": rows, "luck": luck, "foot": "Made-up money, real prices", "code": s.last().map_or(String::new(), |r| code(&r.seal)), "brand": NAME, "file": format!("ai-league-day-{}.png", s.rounds.len()) }).to_string()
+/// What the picture shows. The page's own script draws it: a ticket with everyone's face, and a stamp that says what it's worth.
+fn card(s: &Season, good: &[String]) -> String {
+    let (t, n) = (s.table(), games(s));
+    let rows: Vec<_> = t.iter().filter(|r| r.who.left.is_none()).map(|r| json!({ "place": place(s, &t, r), "face": face(s, r.who, feels(r)).json(), "name": r.who.name, "record": tally(r), "money": round(r.money()), "up": r.made().signum() })).collect();
+    json!({ "app": NAME, "file": format!("ai-league-day-{}.png", s.rounds.len()), "head": "My AI betting league", "when": format!("Day {}. $10,000 each to start", s.rounds.len()), "line": headline(s), "rows": rows, "me": faces::you(Mood::Calm).json(), "code": s.last().map_or(String::new(), |r| format!("{} picks, sealed: {}", short_day(&r.card.day), code(&r.seal))),
+        "luck": if (1..ENOUGH).contains(&n) { format!("{n} of the {ENOUGH} finished games it takes before a table says anything.") } else { caveat(s, good) }, "stamp": if n == 0 { "Sealed" } else if good.is_empty() { "Could be luck" } else { "So far" } }).to_string()
 }
 
 /* ---------- the table ---------- */
@@ -73,7 +92,7 @@ fn board(e: &App, s: &Season) -> Html {
         table.board.fresh[s.finished() == 0] { thead { tr { th scope="col" { span.sr { "Place" } } th scope="col" { "Player" } th scope="col" { "Money" } th scope="col" { "Won–lost" } th.wide-only scope="col" { "Per $100 bet" } @if paid { th.wide-only scope="col" { "AI bill" } } th scope="col" { "Skill or luck?" } } }
             tbody { @for r in &t { @let v = e.league.verdict(&s.id, r, tries); @let (word, why) = scores::words(&v); @let no = place(s, &t, r); tr.first[no == "1"].gone[r.who.left.is_some()] {
                 td.no { (no) }
-                th scope="row" { a href={ "/league/who/" (r.who.id) } { (r.who.name) } @if let Some(d) = &r.who.left { span.sm.mut { " left on " (short_day(d)) } } @else if !r.who.from.is_empty() && s.rounds.first().is_some_and(|x| x.card.day != r.who.from) { span.sm.mut { " since " (short_day(&r.who.from)) } } }
+                th scope="row" { div.side { (face(s, r.who, feels(r)).svg("")) div { a href={ "/league/who/" (r.who.id) } { (r.who.name) } @if let Some(d) = &r.who.left { span.sm.mut { " left on " (short_day(d)) } } @else if !r.who.from.is_empty() && s.rounds.first().is_some_and(|x| x.card.day != r.who.from) { span.sm.mut { " since " (short_day(&r.who.from)) } } } } }
                 td.now { b { (dollars(r.money())) } @if r.over() > 0 { " " span.nb { (gain(r.made() as f64 / 100.0)) } } }
                 td.rec { @if r.over() > 0 { (record(r)) " " } @if r.open() > 0 { span.sm.mut.nb { (r.open()) " open" } } @else if r.over() == 0 { span.mut { "–" } } }
                 td.wide-only { @match r.per() { Some(x) => (gain(x / 100.0)), None => span.mut { "–" } } }
@@ -101,13 +120,14 @@ fn heat(s: &Season, r: &Round, g: &Game) -> (usize, bool, usize) {
 }
 fn half(s: &Season, r: &Round, g: &Game, i: usize) -> Html {
     let (t, l) = (&g.sides[i], takers(s, r, g, Some(i as u8)));
-    let house: Vec<&str> = l.iter().filter(|x| x.0.kind != Kind::Model).map(|x| x.0.name.as_str()).collect();
+    let house: Vec<&Player> = l.iter().filter(|x| x.0.kind != Kind::Model).map(|x| x.0).collect();
     let bet = r.results.iter().find(|x| x.game == g.n).map(|x| { let k = Pick { game: g.n, side: Some(i as u8), chance: None, why: String::new() }; let b = league::Bet { card: &r.card, game: g, pick: &k, side: i, result: Some(*x) }; (b.won(), b.made().unwrap_or(0)) });
+    let m = match bet { Some((Some(true), _)) => Mood::Up, Some((Some(false), _)) => Mood::Down, _ => Mood::Calm };
     html! { div.half.lost[bet.is_some_and(|b| b.0 == Some(false))] {
-        div.split { b.mid { (t.team) } span.nb.mid { (cents(t.each())) } }
+        div.split { div.side { (faces::pick(&g.cat, &t.team).svg("")) b.nm { (t.team) } } b.chip { (cents(t.each())) } }
         @if let Some((won, made)) = bet { p.sm { b { (match won { Some(true) => "Won", Some(false) => "Lost", None => "Called off, or a tie" }) } ". " @if !l.is_empty() { (gain(made as f64 / 100.0)) @if l.len() > 1 { " each" } "." } @else if made > 0 { "It would have made " (dollars(made)) "." } } }
-        @for (p, k) in l.iter().filter(|x| x.0.kind == Kind::Model) { div.said { p { b { (p.name) } @if let Some(c) = k.chance { span.sm.mut { " says " (c) "%" } } } @if !k.why.is_empty() { p { "“" (k.why) "”" } } } }
-        @if !house.is_empty() { p.sm.mut { (house.join(", ")) } }
+        @for (p, k) in l.iter().filter(|x| x.0.kind == Kind::Model) { div.said { (face(s, p, m).svg("small")) div { p { b { (p.name) } @if let Some(c) = k.chance { span.sm.mut { " says " (c) "%" } } } @if !k.why.is_empty() { p.bubble { "“" (k.why) "”" } } } } }
+        @if !house.is_empty() { div.said.calm { div.pair { @for p in &house { (face(s, p, m).svg("small")) } } p.sm.mut { (house.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) } } }
         @if l.is_empty() { p.sm.mut { "Nobody took them." } }
     } }
 }
@@ -120,7 +140,7 @@ fn duel(s: &Season, r: &Round, g: &Game) -> Html {
 fn quiet(s: &Season, r: &Round, g: &Game) -> Html {
     let side = |i: usize| { let l = takers(s, r, g, Some(i as u8)); (!l.is_empty()).then(|| format!("{} at {}: {}", g.sides[i].team, cents(g.sides[i].each()), l.iter().map(|x| x.0.name.as_str()).collect::<Vec<_>>().join(", "))) };
     let l: Vec<String> = [side(0), side(1)].into_iter().flatten().collect();
-    html! { li.split { div { b { (g.title) } p.sm { (if l.is_empty() { "Everyone passed.".to_string() } else { l.join(". ") + "." }) } } span.sm.mut.nb { (time::clock(g.start)) } } }
+    html! { li.split { div.side.top { div.pair.apart { @for t in &g.sides { (faces::pick(&g.cat, &t.team).svg("small")) } } div { b { (g.title) } p.sm { (if l.is_empty() { "Everyone passed.".to_string() } else { l.join(". ") + "." }) } } } span.sm.mut.nb { (time::clock(g.start)) } } }
 }
 /// How each player is doing with a sheet: still thinking, in, or not in and why.
 fn status(a: Option<&Answer>) -> Html {
@@ -128,7 +148,7 @@ fn status(a: Option<&Answer>) -> Html {
     let n = a.picks.iter().filter(|p| p.side.is_some()).count();
     html! { @match a.came { Came::In => { @if n == 0 { "Passed on everything" } @else { (some(n, "pick")) @if n < a.picks.len() { ", passed on " (a.picks.len() - n) } } }, _ => span.down { (a.note) } } }
 }
-fn roll(s: &Season, r: &Round) -> Html { html! { ul.list { @for p in s.players.iter().filter(|p| r.card.answers.iter().any(|a| a.player == p.id) || r.seal.is_empty() && p.left.is_none()) { @let a = r.card.answers.iter().find(|a| a.player == p.id); li.split { b { (p.name) } span.right { (status(a)) } } } } } }
+fn roll(s: &Season, r: &Round) -> Html { html! { ul.list { @for p in s.players.iter().filter(|p| r.card.answers.iter().any(|a| a.player == p.id) || r.seal.is_empty() && p.left.is_none()) { @let a = r.card.answers.iter().find(|a| a.player == p.id); li.split.level { span.side { (face(s, p, if a.is_none_or(|a| a.came == Came::In) { Mood::Calm } else { Mood::Asleep }).svg("small")) b { (p.name) } } span.right { (status(a)) } } } } } }
 /// What a day did to everyone, best first.
 fn day_of<'a>(s: &'a Season, r: &'a Round) -> Vec<(&'a Player, i64, usize, usize)> {
     let mut l: Vec<_> = r.card.answers.iter().filter_map(|a| {
@@ -146,8 +166,8 @@ fn night(s: &Season, r: &Round, title: &str) -> Html {
     // What happened, and who saw it coming.
     let over: Vec<_> = r.card.games.iter().filter_map(|g| { let x = r.results.iter().find(|x| x.game == g.n)?; let i = match x.pays { 100 => 0, 0 => 1, _ => return None }; Some((g, i, takers(s, r, g, Some(i as u8)).iter().map(|x| x.0.name.as_str()).collect::<Vec<_>>())) }).collect();
     html! { section.stack #night { div { h2 { (title) } p { @if l.len() > 1 && a.1 > 0 && z.1 < 0 { (called(a.0)) " made " (round(a.1)) ", and " (mid(z.0)) " lost " (round(-z.1)) "." } @else if a.1 <= 0 { "Nobody made money." } @else { "Everyone made money." } @if left > 0 { " " (some(left, "game")) " still to finish." } } }
-        div.cols.even { ul.list { @for (p, made, w, x) in &l { li.split { span { b { (p.name) } " " span.sm.mut { (w) "–" (x) } } b.nb { (gain(*made as f64 / 100.0)) } } } }
-            ul.list { @for (g, i, who) in &over { li { b { (g.sides[*i].team) } " beat " (g.sides[1 - i].team) p.sm.mut { @if who.is_empty() { "Nobody had it." } @else { "Had it: " (who.join(", ")) } } } } } }
+        div.cols.even { ul.list { @for (p, made, w, x) in &l { li.split.level { span.side { (face(s, p, mood(*made)).svg("small")) span { b { (p.name) } " " span.sm.mut { (w) "–" (x) } } } b.nb { (gain(*made as f64 / 100.0)) } } } }
+            ul.list { @for (g, i, who) in &over { li.side { (faces::pick(&g.cat, &g.sides[*i].team).svg("small")) div { b { (g.sides[*i].team) } " beat " (g.sides[1 - i].team) p.sm.mut { @if who.is_empty() { "Nobody had it." } @else { "Had it: " (who.join(", ")) } } } } } } }
     } }
 }
 fn why(m: &str) -> &'static str { match m { "none" => "No games", "paused" => "Paused", "away" => "No prices", _ => "Closed" } }
@@ -161,10 +181,10 @@ fn stubs(s: &Season) -> Html {
 /* ---------- who plays, and what it costs ---------- */
 fn seats(d: &Desk) -> Html {
     let s = &d.season;
-    html! { ul.list { @for p in s.playing() { li.split { div.stack.tight { div { b { (p.name) }
+    html! { ul.list { @for p in s.playing() { li.split { div.side.top { (face(s, p, if d.stopped.contains_key(&p.id) { Mood::Asleep } else { feels(&s.row(p)) }).svg("")) div.stack.tight { div { b { (p.name) }
             @if let Some(h) = HOUSE.iter().find(|h| h.0 == p.kind) { p.sm.mut { (h.3) } }
             @else if let Some(l) = d.lines.get(&p.id) { p.sm.mut { (if l.service == "other" { l.base.as_str() } else { l.who() }) ". " (price(l)) } } }
-            @if let Some(x) = d.stopped.get(&p.id) { p.note.sm.down { (x) } div { button.btn.small type="button" data-do={ "/api/league/again/" (p.id) } { "Ask it again" } } } }
+            @if let Some(x) = d.stopped.get(&p.id) { p.note.sm.down { (x) } div { button.btn.small type="button" data-do={ "/api/league/again/" (p.id) } { "Ask it again" } } } } }
         button.btn.small.nb type="button" data-do={ "/api/league/leave/" (p.id) } data-ask=[s.on().then(|| format!("Take {} out? Its results stay in the table, and it can come back.", p.name))] { "Take out" span.sr { " " (p.name) } } } } }
         @let out: Vec<_> = HOUSE.iter().filter(|h| !s.playing().any(|p| p.kind == h.0)).collect();
         div.row { @if s.playing().count() < SEATS { a.btn href="/league/add" { "Add an AI" } @for h in out { button.btn type="button" data-do={ "/api/league/house/" (h.1) } { "Add “" (h.2) "”" } } } @else { p.sm.mut { (SEATS) " is the most." } } } }
@@ -220,7 +240,7 @@ fn wait(d: &Desk, stuck: Option<&str>, now: i64) -> Html {
     } }
 }
 fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
-    let (s, luck, today) = (&d.season, caveat(e, &d.season), league::day(time::et(now).n));
+    let (s, good, today) = (&d.season, good(e, &d.season), league::day(time::et(now).n));
     let last = s.last();
     let open = d.open();
     let mut hot: Vec<&Game> = last.map_or(vec![], |r| r.card.games.iter().collect());
@@ -230,7 +250,7 @@ fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
     let ai = last.is_some_and(|r| r.card.answers.iter().any(|a| a.came == Came::In && s.players.iter().any(|p| p.id == a.player && p.kind == Kind::Model)));
     let before = s.rounds.iter().rev().find(|r| last.is_none_or(|l| l.card.day != r.card.day || !l.results.is_empty()) && !r.results.is_empty());
     html! { div.stack.wide {
-        div { h1 { (headline(s)) } p { (luck) } }
+        div { h1 { (headline(s)) } p { (caveat(s, &good)) } }
         (wait(d, stuck, now))
         @if s.rounds.is_empty() { @if let Some(m) = s.missed.last() { p.note { (short_day(&m.day)) ": " (match m.why.as_str() { "none" => "no games left to bet on that day.", "closed" => "the app wasn’t open.", "paused" => "the league was paused.", _ => "we couldn’t get the prices." }) " The next sheet is made at " (hour(s.time)) ", New York time." } } }
         (board(e, s))
@@ -245,11 +265,11 @@ fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
                 div.duels { @for g in &hot { (duel(s, r, g)) } }
                 @if !cold.is_empty() { ul.list { @for g in &cold { (quiet(s, r, g)) } } }
                 @let none: Vec<_> = r.card.answers.iter().filter(|a| a.came != Came::In && !open).filter_map(|a| Some((s.players.iter().find(|p| p.id == a.player)?, a))).collect();
-                @if !none.is_empty() { div.stack.tight { h3 { "No picks " (when) } ul.list { @for (p, a) in &none { li.split { b { (p.name) } span.right.sm.down { (a.note) } } } } } }
+                @if !none.is_empty() { div.stack.tight { h3 { "No picks " (when) } ul.list { @for (p, a) in &none { li.split.level { span.side { (face(s, p, Mood::Asleep).svg("small")) b { (p.name) } } span.right.sm.down { (a.note) } } } } } }
                 p { a href={ "/league/day/" (r.card.day) } { "Everything they said" } } }
         }
         @if s.finished() > 0 || s.rounds.len() > 1 || !s.missed.is_empty() && !s.rounds.is_empty() { (stubs(s)) }
-        @if last.is_some() && !open { (show(s, &luck, now)) }
+        @if last.is_some() && !open { (show(s, &good, now)) }
         @if !s.on() { section.stack #money { h2 { "What it cost" } p { @if d.spent() > 0 { "All the answers together: " b { (cost(d.spent())) } "." } @else { "Nothing." } } (keys(d)) } }
         @else { div.cols {
             section.stack #players { h2 { "The players" } (seats(d)) }
@@ -261,10 +281,13 @@ fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
     } }
 }
 /// A picture, a text and the whole file, for whoever wants to show it or check it.
-fn show(s: &Season, luck: &str, now: i64) -> Html { let text = post(s, luck); html! { section.stack #show { div { h2 { "Show it off" } p { "A picture of the table, and a text to go with it." } }
-    canvas #card width="1200" height="675" data-card=(card(s, luck)) role="img" aria-label=(text) {}
-    div.row { button.btn.go type="button" data-shot="copy" { "Copy the picture" } button.btn type="button" data-shot="save" { "Save it" } button.btn type="button" data-copy=(text) { "Copy the text" } a.btn href="/league/season.json" download { "The whole season, as a file" } }
-    @if let Some(r) = s.last().filter(|r| !r.seal.is_empty()) { p { (short_day(&r.card.day)) " has the code " b.nb { (code(&r.seal)) } ". " @if r.card.games.iter().all(|g| g.start > now) { "Post it before the games start, and nobody can say you changed a pick afterwards: the code only fits these picks and these reasons." } @else { "It only fits these picks and these reasons." } } }
+fn show(s: &Season, good: &[String], now: i64) -> Html { let text = post(s, &caveat(s, good)); html! { section.stack #show {
+    div { h2 { "Show it off" } p { "A picture of the table, and a text to go with it. It’s drawn on your computer, and nobody sees it until you post it." } }
+    div.show { canvas width="1080" height="1350" data-card=(card(s, good)) role="img" aria-label=(text) {} div.stack {
+        div.row { button.btn.go type="button" data-shot="copy" { "Copy the picture" } button.btn type="button" data-shot="save" { "Save it" } button.btn type="button" data-copy=(text) { "Copy the text" } }
+        @if let Some(r) = s.last().filter(|r| !r.seal.is_empty()) { p { (short_day(&r.card.day)) " has the code " b.nb { (code(&r.seal)) } ". " @if r.card.games.iter().all(|g| g.start > now) { "Post it before the games start, and nobody can say you changed a pick afterwards: the code only fits these picks and these reasons." } @else { "It only fits these picks and these reasons." } } }
+        p { a href="/league/season.json" download { "The whole season, as a file" } " that anyone can check." }
+    } }
 } } }
 async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
@@ -278,9 +301,9 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     shell("AI league", "league", live, html! { (body) script src="/ui/league.js" type="module" {} })
 }
 /// One line on the first page, for whoever has a league running.
-pub fn line(e: &App) -> Html { e.league.see(|d| html! { @if d.season.on() { p.note { b { "Your league: " } (headline(&d.season)) ". " a href="/league" { "See the table" } } } }) }
+pub fn line(e: &App) -> Html { e.league.see(|d| html! { @if d.season.on() { div.note.side { div.pair { @for r in d.season.table().iter().filter(|r| r.who.left.is_none()).take(3) { (face(&d.season, r.who, feels(r)).svg("small")) } } p { b { "Your league: " } (headline(&d.season)) ". " a href="/league" { "See the table" } } } } }) }
 /// For someone who has none, next to the other ways in.
-pub fn door(e: &App) -> Html { let none = e.league.see(|d| d.season.began.is_none()); html! { @if none { li { div.pair { (faces::agent("gpt", Mood::Up).svg("")) (faces::agent("gemini", Mood::Calm).svg("")) } p { b { "Can an AI beat a coin?" } " Claude, GPT and a coin get the same games every day, and each one says why." br; a href="/league" { "Start a league" } } } } } }
+pub fn door(e: &App) -> Html { let none = e.league.see(|d| d.season.began.is_none()); html! { @if none { li { div.pair { (faces::agent("gpt", Mood::Calm).svg("")) (faces::penny(Mood::Up).svg("")) } p { b { "Can an AI beat a coin?" } " Claude, GPT and a coin get the same games every day. The AIs say why they pick. The coin just lands." br; a href="/league" { "Start a league" } } } } } }
 
 async fn day(State(e): State<App>, h: HeaderMap, Path(day): Path<String>) -> Response {
     if !e.known(&h) { return stranger() }
@@ -300,12 +323,12 @@ async fn who(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> Resp
     let Some((name, body)) = e.league.see(|d| { let s = &d.season; let p = s.players.iter().find(|p| p.id == id)?; let r = s.row(p); let (word, why) = scores::words(&e.league.verdict(&s.id, &r, tries(s)));
         let missed: Vec<_> = s.rounds.iter().filter_map(|x| x.card.answers.iter().find(|a| a.player == p.id && a.came != Came::In).map(|a| (x, a))).collect();
         Some((p.name.clone(), html! { div.stack.wide {
-            div { h1 { (p.name) } p { @if let Some(h) = HOUSE.iter().find(|h| h.0 == p.kind) { (h.3) } @else { (p.model) " at " (p.service) "." } } }
+            div.side { (face(s, p, feels(&r)).svg("big")) div { h1 { (p.name) } p { @if let Some(h) = HOUSE.iter().find(|h| h.0 == p.kind) { (h.3) } @else { (p.model) " at " (p.service) "." } } } }
             dl.facts { div { dt { "of made-up money" @if r.over() > 0 { ", " (if r.made() < 0 { "down " } else { "up " }) (dollars(r.made().abs())) } } dd { (dollars(r.money())) } } div { dt { "won and lost" @if r.open() > 0 { ", and " (r.open()) " open" } } dd { (record(&r)) } } div { dt { "for every $100 bet" } dd { (r.per().map_or("–".into(), |x| dollars(x.round() as i64))) } } @if p.kind == Kind::Model { div { dt { "its real bill so far" } dd { (cost(spent(s, &p.id))) } } } }
             div.cols {
                 section.stack { div { h2 { "Its picks" } @if p.kind == Kind::Model { p.mut { "The words in quotes are its own, not ours, and not advice." } } }
                     @if r.bets.is_empty() { p { "None yet." } }
-                    ul.list { @for b in r.bets.iter().rev().take(100) { li.stack.tight { div.split { div { b { (b.team().team) " at " (cents(b.team().each())) } " " span.sm.mut { (b.game.title) ", " (short_day(&b.card.day)) } } b.nb { @match b.made() { Some(x) => (gain(x as f64 / 100.0)), None => span.mut { "Open" } } } } @if p.kind == Kind::Model { p.sm { "“" (b.pick.why) "”" @if let Some(c) = b.pick.chance { span.mut { " It gave them " (c) "%." } } } } } } }
+                    ul.list { @for b in r.bets.iter().rev().take(100) { li.stack.tight { div.split { div.side { (faces::pick(&b.game.cat, &b.team().team).svg("small")) div { b { (b.team().team) " at " (cents(b.team().each())) } " " span.sm.mut { (b.game.title) ", " (short_day(&b.card.day)) } } } b.nb { @match b.made() { Some(x) => (gain(x as f64 / 100.0)), None => span.mut { "Open" } } } } @if p.kind == Kind::Model { p.sm { "“" (b.pick.why) "”" @if let Some(c) = b.pick.chance { span.mut { " It gave them " (c) "%." } } } } } } }
                     @if r.bets.len() > 100 { p.sm.mut { "The older ones are in " a href="/league/season.json" download { "the season’s file" } "." } } }
                 div.stack.wide { section.tint.stack { h2 { (word) } p { (why) } }
                     @if let Some((said, price, won, room)) = r.sure() { section.stack { h2 { "How sure it is" } p { "On average it gives its picks " (said.round()) "%. The prices gave them " (price.round()) "%, and " (won.round()) "% won. " (if said - won > room { "That’s more than bad luck usually explains: it’s too sure of itself." } else if won - said > room { "It does better than it thinks." } else { "Luck can explain the difference." }) } } }
@@ -428,16 +451,41 @@ mod tests {
         s.rounds[0].results = vec![Result_ { game: 1, pays: 100, at: 7 }];
         let t = post(&s, "It could all be luck.");
         assert!(t.starts_with("Model leads by") && t.contains("\n1. Model $10,144 (1–0)\n") && t.contains("It could all be luck.") && t.contains(&format!("Dec 25 picks are sealed: {}", code(&s.rounds[1].seal))) && !t.contains("Quoted"), "{t}");
-        let c: serde_json::Value = serde_json::from_str(&card(&s, "x")).unwrap();
-        assert!(c["rows"][0]["gain"] == "+$144" && c["rows"][0]["up"] == 1 && !c.to_string().contains("Quoted"));
+        let c: serde_json::Value = serde_json::from_str(&card(&s, &[])).unwrap();
+        assert!(c["rows"][0]["money"] == "$10,144" && c["rows"][0]["up"] == 1 && c["stamp"] == "Could be luck" && c["luck"] == "1 of the 50 finished games it takes before a table says anything." && !c.to_string().contains("Quoted"), "{c}");
         // The house lost the same $100, so it shares a place. The coin fell its own way.
         let places = |s: &Season| { let t = s.table(); t.iter().map(|r| (r.who.id.clone(), place(s, &t, r))).collect::<std::collections::BTreeMap<_, _>>() };
         let p = places(&s);
         assert!(p["m"] == "1" && p["favorite"] == p["home"] && p["favorite"] != "1", "{p:?}");
         // Before a game is over there's no first and no last.
         s.rounds[0].results.clear();
-        let (t, c) = (post(&s, "x"), serde_json::from_str::<serde_json::Value>(&card(&s, "x")).unwrap());
-        assert!(t.contains("\nModel: 2 picks\n") && !t.contains("1. ") && c["rows"][0]["place"] == "" && c["rows"][0]["gain"] == "" && places(&s).values().all(String::is_empty), "{t}");
+        let (t, c) = (post(&s, "x"), serde_json::from_str::<serde_json::Value>(&card(&s, &[])).unwrap());
+        assert!(t.contains("\nModel: 2 picks\n") && !t.contains("1. ") && c["rows"][0]["place"] == "" && c["rows"][0]["record"] == "4 picks" && c["stamp"] == "Sealed" && places(&s).values().all(String::is_empty), "{t}");
+    }
+    #[test]
+    fn everyone_has_a_face_of_their_own() {
+        let mut s = season();
+        s.rounds[0].results = vec![Result_ { game: 1, pays: 100, at: 7 }];
+        // Happy when it's ahead, sad when it's behind, and asleep once it's out.
+        let of = |s: &Season, id: &str| { let p = s.players.iter().find(|p| p.id == id).unwrap(); face(s, p, feels(&s.row(p))) };
+        assert_eq!((of(&s, "m"), of(&s, "favorite")), (faces::agent("m", Mood::Up), faces::finger(Mood::Down)));
+        assert_eq!([0, 500, 501, -500, -501].map(mood), [Mood::Calm, Mood::Calm, Mood::Up, Mood::Calm, Mood::Down]);
+        let m = s.players.iter().position(|p| p.id == "m").unwrap();
+        s.players[m].left = Some("2026-12-26".into());
+        assert_eq!(of(&s, "m"), faces::agent("m", Mood::Asleep));
+        // Ten AIs, ten colors, and nobody changes when somebody else comes in.
+        let one = s.players[m].clone();
+        let mut had = vec![];
+        for i in 0..9 {
+            s.players.push(Player { id: format!("ai-{i}"), left: None, ..one.clone() });
+            let now: Vec<String> = s.players.iter().filter(|p| p.kind == Kind::Model).map(|p| face(&s, p, Mood::Calm).shapes[0].0.clone()).collect();
+            assert!(now.starts_with(&had), "{now:?}");
+            had = now;
+        }
+        assert_eq!(had.iter().collect::<std::collections::HashSet<_>>().len(), 10, "{had:?}");
+        // Past that they repeat, and nothing breaks.
+        s.players.push(Player { id: "one-more".into(), ..one });
+        assert_eq!(face(&s, s.players.last().unwrap(), Mood::Up), faces::agent("one-more", Mood::Up));
     }
     #[test]
     fn what_a_model_wrote_is_only_text() {

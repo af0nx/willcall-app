@@ -1,7 +1,7 @@
 // Draws a picture people can post: a ticket with a few numbers on it. Everything happens in this browser, and nothing is sent anywhere.
-// `paper`, `face`, `wrap` and `stamp` know nothing about weeks or agents, so another picture can use them too.
+// `frame`, `paper`, `face`, `wrap` and `stamp` know nothing about weeks or agents, so another picture can use them too. The league's does.
 const INK = '#1f0f15', MUT = '#6b545e', VELVET = '#5c1029', GOLD = '#ffc94a', UP = '#0a7547', DOWN = '#b8330f', DISPLAY = 'Display, Impact, sans-serif', TEXT = 'Text, system-ui, sans-serif';
-const say = (c, text, x, y, font, color, side = 'left', most) => { c.font = font; c.fillStyle = color; c.textAlign = side; c.textBaseline = 'alphabetic'; let t = text; if (most && c.measureText(t).width > most) { while (t.length > 1 && c.measureText(t + '…').width > most) t = t.slice(0, -1); t = t.trimEnd() + '…'; } c.fillText(t, x, y); return c.measureText(t).width; };
+export const say = (c, text, x, y, font, color, side = 'left', most) => { c.font = font; c.fillStyle = color; c.textAlign = side; c.textBaseline = 'alphabetic'; let t = text; if (most && c.measureText(t).width > most) { while (t.length > 1 && c.measureText(t + '…').width > most) t = t.slice(0, -1); t = t.trimEnd() + '…'; } c.fillText(t, x, y); return c.measureText(t).width; };
 /** A ticket with its corners punched out, and two bites where it tears. */
 export function paper(c, x, y, w, h, tear, r = 28, color = '#fff8f5') {
   c.save(); c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.arc(x + w, y, r, Math.PI, Math.PI / 2, true); c.lineTo(x + w, tear - r); c.arc(x + w, tear, r, -Math.PI / 2, Math.PI / 2, true); c.lineTo(x + w, y + h - r); c.arc(x + w, y + h, r, -Math.PI / 2, Math.PI, true);
@@ -25,18 +25,21 @@ export function stamp(c, text, x, y, size = 50, color = '#9c1c43') {
 }
 /** The biggest size, up to `size`, at which the text fits. */
 const fit = (c, text, w, size) => { for (; size > 40; size -= 6) { c.font = `850 ${size}px ${DISPLAY}`; if (c.measureText(text).width <= w) break; } return size; };
+/** What every picture has around the ticket: the awning, our name, and that the money is made up. `p`: `app`, and `me`, the face of whoever posts it. */
+export function frame(c, p) {
+  const W = 1080, H = 1350, x = 54; c.fillStyle = VELVET; c.fillRect(0, 0, W, H); c.fillStyle = '#430b1e'; for (let i = 0; i <= W; i += 45) { c.beginPath(); c.arc(i, 0, 22.5, 0, Math.PI); c.fill(); }
+  c.save(); c.translate(x + 2, 62); c.scale(1.35, 1.35); c.fillStyle = GOLD; c.fill(new Path2D('M4 5H44V24L34.5 44L24 26L13.5 44L4 24Z')); c.fillStyle = VELVET; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(9.5 + i * 7.25, 13, 1.9, 0, 7); c.fill(); } c.restore();
+  say(c, p.app, x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right'); say(c, 'None of this is real money. Prices from Polymarket US.', x, H - 38, `450 28px ${TEXT}`, '#f3d3dc'); face(c, p.me, W - x - 56, H - 78, 56);
+}
 /** The whole thing, 1080 by 1350. */
 export function draw(c, p) {
   const W = 1080, H = 1350, x = 54, w = W - 2 * x, top = 158, h = H - top - 92, in_ = x + 56, wide = w - 112, n = p.rows.length, each = Math.min(128, (p.big ? 450 : 660) / Math.max(n, 1)), tear = top + h - 92 - n * each - 40;
-  c.fillStyle = VELVET; c.fillRect(0, 0, W, H); c.fillStyle = '#430b1e'; for (let i = 0; i <= W; i += 45) { c.beginPath(); c.arc(i, 0, 22.5, 0, Math.PI); c.fill(); }
-  c.save(); c.translate(x + 2, 62); c.scale(1.35, 1.35); c.fillStyle = GOLD; c.fill(new Path2D('M4 5H44V24L34.5 44L24 26L13.5 44L4 24Z')); c.fillStyle = VELVET; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(9.5 + i * 7.25, 13, 1.9, 0, 7); c.fill(); } c.restore();
-  say(c, p.app, x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right');
-  paper(c, x, top, w, h, tear); say(c, p.head, in_, top + 76, `650 32px ${TEXT}`, MUT); say(c, p.when, W - in_, top + 76, `450 30px ${TEXT}`, MUT, 'right');
+  frame(c, p); paper(c, x, top, w, h, tear); say(c, p.head, in_, top + 76, `650 32px ${TEXT}`, MUT); say(c, p.when, W - in_, top + 76, `450 30px ${TEXT}`, MUT, 'right');
   const y = wrap(c, p.line, in_, top + 112, wide, p.big ? 78 : 104, p.big ? 3 : 4); if (p.big) {
     // Over the stamp when there's room, and next to it when the rows leave little.
     const gap = tear - y, over = fit(c, p.big, wide, Math.min(290, (gap - 175) * 1.05)), beside = fit(c, p.big, wide - 420, Math.min(200, gap - 50)), s = Math.max(over, beside); say(c, p.big, in_ - 6, over < beside ? y + gap / 2 + 10 + s * .37 : y + 62 + s * .8, `850 ${s}px ${DISPLAY}`, p.up ? UP : DOWN); }
   p.rows.forEach((r, i) => { const t = tear + 38 + i * each, s = Math.min(100, each - 18); face(c, r.face, in_, t, s); const m = say(c, r.c, W - in_, t + s * .72, `800 ${s * .68}px ${DISPLAY}`, r.up ? UP : DOWN, 'right'); say(c, r.a, in_ + s + 24, t + s * .44, `800 ${s * .56}px ${DISPLAY}`, INK, 'left', wide - m - s - 60); say(c, r.b, in_ + s + 24, t + s * .92, `450 ${s * .36}px ${TEXT}`, MUT, 'left', wide - m - s - 60); });
-  say(c, p.foot, in_, top + h - 40, `450 29px ${TEXT}`, MUT, 'left', wide); stamp(c, p.stamp, W - in_ - 150, tear - 74, 50); say(c, 'None of this is real money. Prices from Polymarket US.', x, H - 38, `450 28px ${TEXT}`, '#f3d3dc'); face(c, p.me, W - x - 56, H - 78, 56);
+  say(c, p.foot, in_, top + h - 40, `450 29px ${TEXT}`, MUT, 'left', wide); stamp(c, p.stamp, W - in_ - 150, tear - 74, 50);
 }
 /** Draws it on the page's canvas, and makes its buttons work. */
 export async function start(canvas) {
