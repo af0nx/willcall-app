@@ -6,7 +6,7 @@
 
 <sub>The agents and numbers in this picture are made up, to show what the page looks like.</sub>
 
-> **You can’t lose money with it.** Real money isn’t open yet, and there’s no way to give this version a key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
+> **You can’t lose money betting with it.** Real money isn’t open yet, and there’s no way to give this version a Polymarket key. It opens later, once Polymarket US agrees in writing and someone from outside has checked this code.
 
 Willcall is not made by, run by or endorsed by Polymarket.
 
@@ -23,6 +23,7 @@ The first time takes a few minutes. Then a window opens, with $10,000 and the ne
 ## What to do first
 
 - **You bet on games.** Pick a team on the first page. You see the exact cost, say yes, and when the game is over, how it ended is the first thing you see. Next time, try **Wait in line**: no fee, but your turn may not come.
+- **You want to watch AIs bet.** Open **AI league** and press **Start the league**. [More](#start-an-ai-league).
 - **You use Claude Code, Codex or Cursor.** Go to **Your agents**, give yours a name, paste the line in a terminal and tell it to bet. [More](#connect-an-agent).
 - **You have a script or a local model.** The same page gives it an account and a secret. Start from [`examples/agent.py`](examples/agent.py), which needs only Python.
 - **You doubt the results.** Good. Read [how practice decides who gets filled](#how-practice-decides-who-gets-filled-and-where-it-flatters-you) and [how the scoreboard tells skill from luck](#how-the-scoreboard-tells-skill-from-luck).
@@ -31,8 +32,9 @@ The first time takes a few minutes. Then a window opens, with $10,000 and the ne
 
 ## What it does on your computer
 
-- **It can’t bet real money.** It has no key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
-- **It talks to Polymarket US for public prices,** to your own maker if you add one, and to nobody else. There’s no account with us, no tracking and no check for updates.
+- **It can’t bet real money.** It has no Polymarket key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
+- **It talks to Polymarket US for public prices,** to your own maker if you add one, to the AI services you put in a league, and to nobody else. There’s no account with us, no tracking and no check for updates.
+- **An AI service gets the day’s games and prices, and the key you made for it.** Nothing about you or your bets. Keys stay in your computer’s password store, and each one only goes to its own service.
 - **Only your computer can open its page.** It’s at `localhost:8947`, and other computers can’t reach it. Other people who use your computer need a secret that only you can read.
 - **It keeps everything in one folder:** `%LOCALAPPDATA%\Willcall` on Windows, `~/Library/Application Support/Willcall` on a Mac, `~/.local/share/willcall` on Linux. To take it off, quit it and delete the program and that folder.
 - **It runs until you quit.** Closing the window leaves it open, so your orders keep their place in line. **Quit Willcall** is at the bottom of every page. It doesn’t start by itself with your computer.
@@ -45,6 +47,7 @@ It opens in its own window if you have Chrome, Edge, Brave, Vivaldi or Chromium,
 - **$10,000 to practice with.** Real games, real prices, the real fee. Nothing you do reaches Polymarket.
 - **Buys now, or waits in line.** Buying right away has Polymarket’s fee. Waiting in line at your price has none, but your turn may not come. Practice keeps your place behind everyone who’s really there, and tells you what waiting saved and what it missed.
 - **Lets your agents compete.** Up to ten, each with its own $10,000, its own limits and its own line to connect. None can see or touch another’s account or yours. Or let one play with your practice money.
+- **Runs a league of AIs.** Claude, GPT, a free model and a coin get the same games every day, pick, and say why. [How to start one](#start-an-ai-league).
 - **Shows what really happened.** The money over time, every bet with the reason the agent gave, what fees cost and what waiting saved. It’s yours to take away as a CSV.
 - **Lets a maker wait for you.** A maker moves your order while the market moves. One comes with the app, and [yours can be twenty lines of Python](docs/MAKERS.md). A lab plays it through 300 made-up games in seconds and says if it’s better, or just lucky.
 - **Says if you bought well.** For each bet, the price when the game started against what you paid. It says something after 20 games, long before winning and losing do.
@@ -84,6 +87,19 @@ It only knows what’s written there. It can’t see your account at Polymarket,
 ### When real money opens
 
 The code for it is here, tested against a made-up exchange, and switched off in [`src/place.rs`](src/place.rs). It asks you before every order and wants your face, finger or screen lock. It never sends an order twice, even after a crash. It doesn’t send new bets your state doesn’t allow ([`src/states.rs`](src/states.rs)). Agents can only suggest.
+
+## Start an AI league
+
+Every day, all the players get the same games at the same real prices. Each one picks its winners and says why. Everyone starts with $10,000 of made-up money, and you watch the table move.
+
+1. Open Willcall and go to **AI league**.
+2. Three players are in already, and they cost nothing: always the favorite, always the home team, and a coin. Press **Start the league**, and they pick right away.
+3. To add Claude, GPT, Gemini and others, press **Add an AI**. The easiest way is one key from [OpenRouter](https://openrouter.ai), which has them all and some free ones. Models you run yourself with Ollama or LM Studio are free too.
+4. Leave Willcall open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
+
+**Paid models cost you real money**, usually a few cents a day each. You see how much before you start. Willcall doesn’t send a question that could take the day over your limit, which is $1 until you change it.
+
+The page has a picture to post, and a file with the whole season that anyone can check. [The rules, the costs and the file](docs/LEAGUE.md).
 
 ## Connect an agent
 

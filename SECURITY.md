@@ -6,7 +6,11 @@ Use **Report a vulnerability** on this repository’s Security tab. Please don�
 
 ## In this version
 
-There’s only practice money. The app can’t take a key, and it has no way to send an order: `tests/closed.mjs` opens the normal app, bets with it, and checks that the only thing it ever talked to is Polymarket’s public prices. The rest of this page is about real money, which is switched off.
+There’s only practice money. The app can’t take a Polymarket key, and it has no way to send an order: `tests/closed.mjs` opens the normal app, bets with it, starts a league with the players that come with it, and checks that the only thing it ever talked to is Polymarket’s public prices. The parts of this page about your account and your key are about real money, which is switched off.
+
+[An AI league](docs/LEAGUE.md) is the one thing here that can use a key: one you made at an AI service. It’s in your computer’s password store, next to the only address it may go to, and in no file, on no page and in no log. If a service answers “go there instead”, the app doesn’t go. A service hears nothing until you open its page here or put one of its models in a league. Then it gets our rules and the day’s games and prices, and nothing about you.
+
+What an AI answers is someone else’s text. The app only takes picks out of it, for teams that are on the sheet. The rest is shown in quotes, and it’s never run, opened or followed. It can’t change a bet’s size, a price or another player. What can cost you is the service’s bill. So before each question, the most it can cost is put aside, and one that doesn’t fit in your daily limit isn’t sent. That’s our count, with the prices the service gave us, or that you typed. If the service lets you put a limit on the key itself, do that too: it holds even if we’re wrong.
 
 Agents can have practice accounts of their own. Each has its own folder and its own secret, in files that no other user of your computer can read, except one who runs it as an administrator. That secret opens that account and no other. An agent can’t see the scoreboard, change limits, or bring back an account you removed. Only you can, on your own page. With a real account, none of these accounts exist and their secrets open nothing.
 
@@ -47,7 +51,7 @@ Polymarket’s documentation lists nothing a key could withdraw money with. It c
 
 ## What doesn’t
 
-**A bad program running as you.** It can do what you can do. Depending on your system it may be able to read your password store, and then it has your key and doesn’t need this app. On Windows and on most Linux desktops, programs that run as you usually can. This includes agents you let run commands on your computer: the agent’s tools here can’t bet, but a program it starts could go around them. Only run what you trust, and keep in the account only what you can lose.
+**A bad program running as you.** It can do what you can do. Depending on your system it may be able to read your password store, and then it has your key and doesn’t need this app. That goes for keys of AI services too. On Windows and on most Linux desktops, programs that run as you usually can. This includes agents you let run commands on your computer: the agent’s tools here can’t bet, but a program it starts could go around them. Only run what you trust, and keep in the account only what you can lose.
 
 **The state you’re in.** We ask you. We don’t check.
 

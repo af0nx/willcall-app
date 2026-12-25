@@ -21,6 +21,10 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/players.rs` | Agents with a practice account of their own. Each one is an office with its own folder and secret |
 | `src/results.rs` | What became of every bet, and how much of it luck explains. No network and no clock |
 | `src/scores.rs` | The scoreboard, the results pages and the CSV |
+| `src/league.rs` | The rules of the AI league, its seals and its file. No network and no clock. See [docs/LEAGUE.md](docs/LEAGUE.md) |
+| `src/brains.rs` | The AI services a league can ask, and what a question can cost |
+| `src/season.rs` | Runs the league: when, who is asked, and what’s on disk before that |
+| `src/table.rs`, `src/ui/league.js` | The league’s pages, and the picture people post |
 | `src/start.rs` | The price when a game started, and if someone keeps buying better than that. No network and no clock |
 | `src/notebook.rs` | Real bets people made themselves and wrote down. It can’t send anything |
 | `src/alerts.rs` | “Tell me when”: watches the lists of prices |
@@ -32,6 +36,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/welcome.rs` | What someone sees first: the next games, how last night ended, and what’s wrong when something is |
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
+| `tests/pretend_minds.mjs` | Made-up AI services that do the same: late, confused, greedy, or eager to cheat |
 
 ## Before you send a change
 
