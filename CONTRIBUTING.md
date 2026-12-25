@@ -24,6 +24,10 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/start.rs` | The price when a game started, and if someone keeps buying better than that. No network and no clock |
 | `src/notebook.rs` | Real bets people made themselves and wrote down. It can’t send anything |
 | `src/alerts.rs` | “Tell me when”: watches the lists of prices |
+| `src/league.rs` | The rules of the AI league, its seals and its file. No network and no clock. See [docs/LEAGUE.md](docs/LEAGUE.md) |
+| `src/brains.rs` | The AI services a league can ask, and what a question can cost |
+| `src/season.rs` | Runs the league: when, who is asked, and what’s on disk before that |
+| `src/table.rs`, `src/ui/league.js` | The league’s pages, and the picture people post |
 | `src/makers.rs` | Who moves an order in line. See [docs/MAKERS.md](docs/MAKERS.md) |
 | `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
 | `src/market.rs` | Live prices |

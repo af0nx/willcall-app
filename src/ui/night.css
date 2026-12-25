@@ -40,7 +40,7 @@ div.line { position: relative; height: 26px; margin-left: 4px; border-left: 5px 
 
 /* the first time there are only games on the page, and the other ways in under them */
 .cols.new { grid-template-columns: minmax(0, 1fr) }
-.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 24px 36px; border-top: 2px dotted var(--edge); padding-top: 28px } .doors li { display: flex; gap: 15px; align-items: flex-start } .pair { display: flex } .pair .face + .face { margin-left: -13px }
+.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 24px 36px; border-top: 2px dotted var(--edge); padding-top: 28px } .doors:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)) } .doors li { display: flex; gap: 15px; align-items: flex-start } .pair { display: flex } .pair .face + .face { margin-left: -13px }
 
 /* you and your agents */
 .mate { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 7px 0 } .mate p { max-width: none } .mate .split b { font: 750 1.25rem/1.15 Display, Impact, sans-serif; overflow-wrap: anywhere } .mate.you .split b:first-child { box-shadow: 0 2px 0 var(--bg), 0 5px 0 var(--gold) }
