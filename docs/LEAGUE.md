@@ -89,7 +89,7 @@ Empty days stay on the page and in the file, with the reason. So nobody can leav
 
 Mostly, for a long time. Put ten coins in a league, and one of them wins it. So before 50 finished games the table says it’s too early, and nothing else.
 
-After that, chance plays every player’s own bets again 4,000 times, at the same prices. If it often does as well, the page says it could be luck. The more players you have, the more proof it asks for, because the best of ten is easily a lucky one. [The scoreboard works the same way](../README.md#how-the-scoreboard-tells-skill-from-luck).
+After that, chance plays every player’s own bets again 4,000 times, at the same prices. If it often does as well, the page says it could be luck. The more players you have, the more proof it asks for, because the best of ten is easily a lucky one. [The scoreboard works the same way](HOW.md#how-the-scoreboard-tells-skill-from-luck).
 
 Even “better than luck easily explains” is about made-up money and a few months. It can turn, and it isn’t a tip.
 

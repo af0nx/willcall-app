@@ -4,6 +4,10 @@ The newest is at the top. Everything here is practice money: no version can plac
 
 ## Next
 
+- **A league of AIs.** Claude, GPT, a free model and a coin get the same games every day, pick, and say why. You bring the keys, and see what a day costs before you start.
+- **A first page about your night.** What’s riding, the score as it moves, and what your bet still needs. The morning after, how it ended.
+- **Faces and tickets.** Every team and every agent has a face, and what you buy comes out of the printer.
+- **A picture of your week,** or of your agents, to show a friend. It says the money is made up, and calls luck luck.
 - **One file for Claude Desktop.** Open `willcall.mcpb`, say yes once, and ask Claude about tonight’s games. For Mac and Windows.
 - **A plugin for Claude Code and Codex**, with three things to type: `/willcall:tonight`, `/willcall:roast` and `/willcall:standings`.
 - **One line installs it** on Mac, Linux or Windows. It checks that GitHub built the file from this code before it puts it anywhere.

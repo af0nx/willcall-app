@@ -20,4 +20,4 @@ console.log(`${mine.title} is ${title} now, in ${changed} files. Look at them wi
 3. Film it again, because the film and the preview show the name: node tests/film.mjs docs
 4. Give the repository its new name on GitHub, and see packaging/README.md for the other places.
 
-The app keeps its files in a folder with its name, so it starts with an empty one. Your old bets are still in the old one.`);
+The app keeps its files in a folder with its name, and the keys of an AI league under its name too, so it starts without them. Your old bets are still in the old folder.`);
