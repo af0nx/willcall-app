@@ -88,7 +88,7 @@ async fn answer(e: &App, web: Option<&HeaderMap>, v: &Value) -> (StatusCode, Opt
 fn short(s: &str, n: usize) -> String { let t = clean(s); if t.chars().count() > n { t.chars().take(n - 1).chain(['…']).collect() } else { t } }
 
 /// What an agent calls itself. It can't say it's the person, or us, or nobody.
-fn named(s: &str) -> String { let t = short(s, 40); if t.is_empty() || ["you", "willcall"].contains(&t.to_lowercase().as_str()) { "An agent".into() } else { t } }
+fn named(s: &str) -> String { let (t, plain) = (short(s, 40), |x: &str| x.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "")); if t.is_empty() || ["You", place::NAME].iter().any(|x| plain(x) == plain(&t)) { "An agent".into() } else { t } }
 
 /// Only programs on this computer that know the agents' secret. A page in a browser never does, and says where it comes from.
 pub async fn serve(State(e): State<App>, h: HeaderMap, body: Bytes) -> Response {
@@ -233,7 +233,7 @@ async fn call(e: &App, by: &str, name: &str, a: &Value) -> Said {
         "notebook" => crate::notebook::tool(e, by, a).await,
         "tell_me_when" => crate::alerts::tool(e, by, a).await,
         "scoreboard" => Ok(crate::scores::everyone(e)),
-        "open_willcall" => own::show(e),
+        "open_page" => own::show(e),
         "stop_everything" => { let n = e.halt("An agent of yours pressed Stop everything."); Ok(format!("{} is off. {} leaving the line. Look with my_account to see that it’s done.", if place::practice() { "Betting" } else { "Real money" }, match n { 0 => "Nothing is".into(), 1 => "One order is".into(), n => format!("{n} orders are") })) }
         _ => Err("Unknown tool.".into()),
     }
@@ -336,7 +336,8 @@ mod tests {
     #[test]
     fn text_from_agents_stays_small_and_on_one_line() {
         assert_eq!(short("  a\n\tb \u{7} c ", 40), "a b c");
-        assert_eq!(["", " \u{200b}", "You", "willcall", "Claude\n"].map(named), ["An agent", "An agent", "An agent", "An agent", "Claude"].map(String::from));
+        assert_eq!(["", " \u{200b}", "You", "y o u", "Claude\n", "-"].map(named), ["An agent", "An agent", "An agent", "An agent", "Claude", "-"].map(String::from));
+        for x in [place::NAME.to_uppercase(), place::NAME.replace(' ', "-"), format!("{}.", place::NAME)] { assert_eq!(named(&x), "An agent", "{x}") }
         assert_eq!(short(&"x".repeat(50), 10), format!("{}…", "x".repeat(9)));
     }
     #[test]

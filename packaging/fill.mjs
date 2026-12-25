@@ -1,19 +1,13 @@
-// Writes a release's version and checksums into every package file here. Run it once the release has its files, and commit what changes.
-// Usage: node packaging/fill.mjs 0.3.0 path/to/SHA256SUMS.txt
-import fs from 'node:fs'; import path from 'node:path';
-const [version, sums] = process.argv.slice(2), here = import.meta.dirname; if (!sums || !/^\d+\.\d+\.\d+$/.test(version)) { console.error('Usage: node packaging/fill.mjs <version> <SHA256SUMS.txt>'); process.exit(2); }
-const has = Object.fromEntries(fs.readFileSync(sums, 'utf8').trim().split('\n').map((l) => l.trim().split(/\s+\*?/)).map(([h, f]) => [f, h])), of = (f) => { if (!/^[0-9a-f]{64}$/.test(has[f] ?? '')) throw Error(`no checksum for ${f}`); return has[f]; };
-const mac = of('willcall-mac.zip'), linux = of('willcall-linux-x86_64.tar.gz'), windows = of('willcall-windows-x86_64.zip'), bundle = of('willcall.mcpb'), N = '\\d+\\.\\d+\\.\\d+', H = '[0-9a-fA-F]{64}';
-/** Every rule has to change something it knows. If a file no longer looks like that, stop: half a package is worse than none. */
-function fill(file, ...rules) { const p = path.join(here, file); let t = fs.readFileSync(p, 'utf8'); for (const [what, to] of rules) { const r = new RegExp(what, 'gm'); if (!r.test(t)) throw Error(`${file}: nothing looks like ${what}`); t = t.replace(r, to); } fs.writeFileSync(p, t); console.log(file); }
-const at = [`releases/download/v${N}/`, `releases/download/v${version}/`], json = [`"version": "${N}"`, `"version": "${version}"`];
-fill('homebrew/willcall.rb', [`version "${N}"`, `version "${version}"`], at, [`"${H}" # mac`, `"${mac}" # mac`], [`"${H}" # linux`, `"${linux}" # linux`]);
-fill('scoop/willcall.json', json, at, [`"hash": "${H}"`, `"hash": "${windows}"`]);
-fill('winget/af0nx.Willcall.yaml', [`^PackageVersion: ${N}`, `PackageVersion: ${version}`]);
-fill('winget/af0nx.Willcall.installer.yaml', [`^PackageVersion: ${N}`, `PackageVersion: ${version}`], at, [`InstallerSha256: ${H}`, `InstallerSha256: ${windows.toUpperCase()}`]);
-fill('winget/af0nx.Willcall.locale.en-US.yaml', [`^PackageVersion: ${N}`, `PackageVersion: ${version}`], [`releases/tag/v${N}`, `releases/tag/v${version}`]);
-fill('aur/PKGBUILD', [`^pkgver=${N}`, `pkgver=${version}`], ['^pkgrel=\\d+', 'pkgrel=1'], [`^sha256sums=\\('${H}'`, `sha256sums=('${linux}'`]);
-fill('aur/.SRCINFO', [`pkgver = ${N}`, `pkgver = ${version}`], ['pkgrel = \\d+', 'pkgrel = 1'], at, [`willcall-${N}\\.tar`, `willcall-${version}.tar`], [`(source = willcall-[^\\n]*\\n(?:[^\\n]*\\n)*?\\tsha256sums = )${H}`, `$1${linux}`]);
-fill('server.json', json, at, [`"fileSha256": "${H}"`, `"fileSha256": "${bundle}"`]);
-fill('plugin/plugin.json', json); fill('plugin/.claude-plugin/plugin.json', json, at);
+// Makes a release's package files, with its version and checksums, in a new folder. It also puts that version in the plugin here: commit that once the release is out.
+// Usage: node packaging/fill.mjs 0.3.0 path/to/SHA256SUMS.txt <new folder>
+import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { mine, put } from './names.mjs';
+const [version, sums, out] = process.argv.slice(2), here = import.meta.dirname; if (!out || !/^\d+\.\d+\.\d+$/.test(version) || fs.existsSync(out)) { console.error('Usage: node packaging/fill.mjs <version> <SHA256SUMS.txt> <new folder>'); process.exit(2); }
+const has = Object.fromEntries(fs.readFileSync(sums, 'utf8').trim().split('\n').map((l) => l.trim().split(/\s+\*?/)).map(([h, f]) => [f, h])), v = { ...mine, version };
+for (const f of ['mac', 'linux', 'windows', 'bundle']) { const h = has[mine[f]]; if (!/^[0-9a-f]{64}$/.test(h ?? '')) throw Error(`no checksum for ${mine[f]}`); v[f + '.sha256'] = h; v[f + '.SHA256'] = h.toUpperCase(); }
+v['menu.sha256'] = crypto.createHash('sha256').update(put('aur.desktop', v)).digest('hex');
+const files = { [`homebrew/${mine.id}.rb`]: 'homebrew.rb', [`scoop/${mine.scoop}`]: 'scoop.json', 'server.json': 'server.json', 'aur/PKGBUILD': 'PKGBUILD', 'aur/.SRCINFO': 'SRCINFO', [`aur/${mine.id}.desktop`]: 'aur.desktop', ...Object.fromEntries(['', '.installer', '.locale.en-US'].map((x) => [`winget/${mine.winget}${x}.yaml`, `winget${x}.yaml`])) }, texts = Object.entries(files).map(([to, from]) => [path.join(out, to), put(from, v)]);
+// The plugin is read straight from this repository, so it has to say everything itself.
+const N = '\\d+\\.\\d+\\.\\d+', edit = (f, ...rules) => { const p = path.join(here, 'plugin', f); let t = fs.readFileSync(p, 'utf8'); for (const [what, to] of rules) { const r = new RegExp(what); if (!r.test(t)) throw Error(`${f}: nothing looks like ${what}`); t = t.replace(r, to); } texts.push([p, t]); }, number = [`"version": "${N}"`, `"version": "${version}"`];
+edit('plugin.json', number); edit('.claude-plugin/plugin.json', number, [`releases/download/v${N}/`, `releases/download/v${version}/`]);
+for (const [f, t] of texts) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); console.log(f); }
 fs.copyFileSync(path.join(here, '../LICENSE.md'), path.join(here, 'plugin/LICENSE.md'));

@@ -4,10 +4,10 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 
 /// Tools about the person. The notebook and what they asked to hear about are theirs too.
-pub const ONLY: [&str; 4] = ["notebook", "tell_me_when", "open_willcall", "scoreboard"];
+pub const ONLY: [&str; 4] = ["notebook", "tell_me_when", "open_page", "scoreboard"];
 pub fn tools() -> [Value; 2] { [
     tool("scoreboard", "Compare everyone", "How the customer and each agent with an account of its own are doing, side by side: money now, finished bets, and whether luck could explain it. Read it when they ask how their agents are doing or who is ahead.", json!({}), &[], None),
-    tool("open_willcall", "Open the Willcall page", "Opens Willcall’s own page on the customer’s screen, in a window. Only when they ask to see it, or when something needs their own press: limits, turning betting on, adding an agent, Quit. You can’t see that page or press anything on it.", json!({}), &[], Some(false)),
+    tool("open_page", "Open the Willcall page", "Opens Willcall’s own page on the customer’s screen, in a window. Only when they ask to see it, or when something needs their own press: limits, turning betting on, adding an agent, Quit. You can’t see that page or press anything on it.", json!({}), &[], Some(false)),
 ] }
 /// An agent that keeps asking doesn’t get to fill the screen with windows.
 const APART: i64 = 15_000;

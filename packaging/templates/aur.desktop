@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Willcall
+Name=@title@
 Comment=Practice bets at real prices
-Exec=willcall
-Icon=willcall
+Exec=@id@
+Icon=@id@
 Terminal=false
 Categories=Game;Sports;

@@ -1,14 +1,14 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
-PackageIdentifier: af0nx.Willcall
-PackageVersion: 0.2.1
+PackageIdentifier: @winget@
+PackageVersion: @version@
 PackageLocale: en-US
-Publisher: Willcall
-PublisherUrl: https://github.com/af0nx/willcall-app
-PublisherSupportUrl: https://github.com/af0nx/willcall-app/issues
-PackageName: Willcall
-PackageUrl: https://github.com/af0nx/willcall-app
+Publisher: @title@
+PublisherUrl: @github@
+PublisherSupportUrl: @github@/issues
+PackageName: @title@
+PackageUrl: @github@
 License: PolyForm Shield 1.0.0
-LicenseUrl: https://github.com/af0nx/willcall-app/blob/main/LICENSE.md
+LicenseUrl: @github@/blob/main/LICENSE.md
 ShortDescription: Practice bets at real prices, for you and your agents.
 Description: Real prices from Polymarket US and $10,000 of made-up money. Bet by yourself, let your agents compete, and see if it’s skill or luck. It can’t bet real money. Not made by or endorsed by Polymarket.
 Tags:
@@ -17,6 +17,6 @@ Tags:
 - practice
 - prediction-markets
 - sports
-ReleaseNotesUrl: https://github.com/af0nx/willcall-app/releases/tag/v0.2.1
+ReleaseNotesUrl: @github@/releases/tag/v@version@
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

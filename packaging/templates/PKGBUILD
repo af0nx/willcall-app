@@ -1,0 +1,23 @@
+# Maintainer: @title@ <@github@>
+pkgname=@aur@
+pkgver=@version@
+pkgrel=1
+pkgdesc='Practice bets at real prices, for you and your agents'
+arch=('x86_64')
+url='@github@'
+license=('LicenseRef-PolyForm-Shield-1.0.0')
+depends=('glibc' 'gcc-libs')
+optdepends=('chromium: open it in a window of its own')
+provides=('@id@')
+conflicts=('@id@')
+options=('!strip' '!debug')
+source=("@id@-$pkgver.tar.gz::$url/releases/download/v$pkgver/@linux@" '@id@.desktop')
+sha256sums=('@linux.sha256@'
+            '@menu.sha256@')
+
+package() {
+  install -Dm755 @id@ "$pkgdir/usr/bin/@id@"
+  install -Dm644 @id@.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/@id@.png"
+  install -Dm644 @id@.desktop "$pkgdir/usr/share/applications/@id@.desktop"
+  install -Dm644 LICENSE.md licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

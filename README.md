@@ -47,7 +47,7 @@ codex plugin add willcall@willcall
 **Scoop:**
 
 ```powershell
-scoop install https://raw.githubusercontent.com/af0nx/willcall-app/main/packaging/scoop/willcall.json
+scoop install https://github.com/af0nx/willcall-app/releases/latest/download/willcall.json
 ```
 
 **No terminal:** [download it](https://github.com/af0nx/willcall-app/releases/latest) for Mac, Windows or Linux. Your computer will warn you when you open it: [here’s why, and how to check the file](docs/DOWNLOAD.md).
@@ -122,7 +122,7 @@ Use one line for each agent. An agent that has two can use both accounts. It wor
 | `scoreboard` | Everyone’s money, and if it’s skill or luck |
 | `notebook` | Reads your notebook of real bets, or writes down one you told it about. It isn’t a bet |
 | `tell_me_when` | Tells you when a price is there, or reads what you’re waiting for |
-| `open_willcall` | Opens the page on your screen |
+| `open_page` | Opens the page on your screen |
 
 An agent with an account of its own doesn’t get the last four. No tool changes a limit or your maker, or opens another account.
 
