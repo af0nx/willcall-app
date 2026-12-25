@@ -232,6 +232,7 @@ pub async fn page(e: &App) -> Response {
         @if a.fails > 0 { p.note { "We can’t reach Polymarket’s prices, so this is how things were at " (time::clock(a.at)) "." } }
         @if old { p.note { "Looking at how your bets are doing. This was " (time::span(now - a.at)) " ago." } }
         @if let Some(n) = night { (n.body) }
+        (crate::table::line(e))
         div.cols.new[new] {
             div.stack.wide {
                 @if !l.is_empty() { section.stack aria-label="Riding" { @for (b, _, _, g) in &l { (riding(b, *g, a.price(&b.to.slug, b.to.long), line.iter().any(|o| o.to.slug == b.to.slug), now)) } } }
@@ -241,7 +242,7 @@ pub async fn page(e: &App) -> Response {
             }
             div.stack.wide {
                 @if !others.is_empty() { (crew(&a, &others)) }
-                @if new { (doors(others.is_empty())) } @else { (till(&a, worth, others.is_empty(), now)) }
+                @if new { (doors(e, others.is_empty())) } @else { (till(&a, worth, others.is_empty(), now)) }
             }
         }
     } })
@@ -249,8 +250,9 @@ pub async fn page(e: &App) -> Response {
 /// Why there's nothing to press: they said stop, or their own limit did. Either way it's good news, and nobody is asked to come back sooner.
 fn rest(a: &Real) -> Option<(&'static str, &'static str)> { if !a.on { Some(("Betting is off", "Nothing new can be bought, and what you have stays.")) } else if a.day.hit { Some(("That’s it for today", "You reached your limit for the day, and it did its job. Nothing new until tomorrow.")) } else { None } }
 /// The other ways in, for someone who just got here.
-fn doors(alone: bool) -> Html { html! { ul.doors {
+fn doors(e: &App, alone: bool) -> Html { html! { ul.doors {
     @if alone { li { div.pair { (faces::agent("claude", Mood::Calm).svg("")) (faces::agent("codex", Mood::Up).svg("")) } p { b { "Have an AI agent?" } " Give it $10,000 too, and see who does better." br; a href="/agents" { "Add an agent" } } } }
+    (crate::table::door(e))
     li { div.pair { (faces::pick("", "Yes").svg("")) } p { b { "Bet on Polymarket already?" } " Write it down, and see what fees and luck did to it." br; a href="/notebook" { "Open your notebook" } } }
     li { div.pair { (faces::you(Mood::Calm).svg("")) } p { b { "You start with " (money(START)) "." } " None of it is real, and nothing you do here reaches Polymarket." br; a href="/how" { "How it works" } } }
 } } }

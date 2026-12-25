@@ -41,6 +41,7 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `tests/nights.mjs` | The nights of someone who practices. `rehearsal.mjs` runs them, and `browser.mjs` runs the part that needs eyes |
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
+| `tests/pretend_minds.mjs` | Made-up AI services that do the same: late, confused, greedy, or eager to cheat |
 | `install.sh`, `install.ps1` | The one line that installs it |
 | `packaging/` | The file for Claude Desktop, the plugin, Homebrew, Scoop, winget and the AUR. [How each is made](packaging/README.md) |
 

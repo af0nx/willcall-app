@@ -11,18 +11,18 @@ const DEVELOPER: &str = "https://polymarket.us/developer";
 
 /// Files the page needs. They're part of the app, so nothing is loaded from anywhere else.
 pub async fn file(Path(f): Path<String>) -> Response {
-    let (kind, body): (&str, &'static [u8]) = match f.as_str() { "app.css" => ("text/css", include_bytes!("ui/app.css")), "app.js" => ("text/javascript", include_bytes!("ui/app.js")), "night.css" => ("text/css", include_bytes!("ui/night.css")), "night.js" => ("text/javascript", include_bytes!("ui/night.js")), "picture.js" => ("text/javascript", include_bytes!("ui/picture.js")), "agent.py" => ("text/plain; charset=utf-8", AGENT.as_bytes()), "maker.py" => ("text/plain; charset=utf-8", SAMPLE.as_bytes()), "display.woff2" => ("font/woff2", include_bytes!("ui/display.woff2")), "text.woff2" => ("font/woff2", include_bytes!("ui/text.woff2")), "icon.svg" => ("image/svg+xml", ICON.as_bytes()), _ => return StatusCode::NOT_FOUND.into_response() };
+    let (kind, body): (&str, &'static [u8]) = match f.as_str() { "app.css" => ("text/css", include_bytes!("ui/app.css")), "app.js" => ("text/javascript", include_bytes!("ui/app.js")), "league.js" => ("text/javascript", include_bytes!("ui/league.js")), "night.css" => ("text/css", include_bytes!("ui/night.css")), "night.js" => ("text/javascript", include_bytes!("ui/night.js")), "picture.js" => ("text/javascript", include_bytes!("ui/picture.js")), "agent.py" => ("text/plain; charset=utf-8", AGENT.as_bytes()), "maker.py" => ("text/plain; charset=utf-8", SAMPLE.as_bytes()), "display.woff2" => ("font/woff2", include_bytes!("ui/display.woff2")), "text.woff2" => ("font/woff2", include_bytes!("ui/text.woff2")), "icon.svg" => ("image/svg+xml", ICON.as_bytes()), _ => return StatusCode::NOT_FOUND.into_response() };
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 /// `live`: seconds between looks at what changed, while the page is on screen.
 pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
     let play = place::practice();
-    let menu = [("/", "home", if play { "Tonight" } else { "Real money" }), ("/markets", "markets", "Markets"), ("/scores", "scores", "Scoreboard"), ("/notebook", "notebook", "Notebook"), ("/makers", "makers", "Makers"), ("/agents", "agents", "Your agents")];
+    let menu = [("/", "home", if play { "Tonight" } else { "Real money" }), ("/markets", "markets", "Markets"), ("/league", "league", "AI league"), ("/scores", "scores", "Scoreboard"), ("/notebook", "notebook", "Notebook"), ("/makers", "makers", "Makers"), ("/agents", "agents", "Your agents")];
     Web(html! { (DOCTYPE) html lang="en" {
         head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1"; meta name="color-scheme" content="light dark"; title { (title) " | " (NAME) } link rel="icon" href="/ui/icon.svg" type="image/svg+xml"; link rel="stylesheet" href="/ui/app.css"; link rel="stylesheet" href="/ui/night.css"; script src="/ui/app.js" type="module" {} }
         body {
             a.skip href="#main" { "Skip to the page" }
-            header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu.into_iter().filter(|x| play || !["scores", "notebook"].contains(&x.1)) { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } (tag()) }
+            header.bar { a.logo href="/" { (Html::from_already_escaped(MARK.into())) (NAME) } nav aria-label="Main" { @for (to, id, name) in menu.into_iter().filter(|x| play || !["league", "scores", "notebook"].contains(&x.1)) { a href=(to) aria-current=[(id == at).then_some("page")] { (name) } } } (tag()) }
             div #say role="status" aria-live="polite" {}
             @if play { div #told role="status" {} }
             main #main data-live=[(live > 0).then_some(live)] { (body) }
@@ -37,10 +37,10 @@ pub fn oops(title: &str, text: &str) -> Response { shell(title, "", 0, html! { d
 pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, even if it’s already open, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
 
 #[derive(Deserialize)]
-pub struct Ticket { t: String }
+pub struct Ticket { t: String, /* the `league` command opens on the league */ #[serde(default)] to: String }
 pub async fn open(State(e): State<App>, h: HeaderMap, Query(q): Query<Ticket>) -> Response {
     let Some(s) = e.admit(&q.t, &h) else { return stranger() };
-    let mut r = Redirect::to("/").into_response();
+    let mut r = Redirect::to(if q.to == "league" && place::practice() { "/league" } else { "/" }).into_response();
     if let Some(s) = s && let Ok(c) = HeaderValue::from_str(&format!("willcall={s}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")) { r.headers_mut().append(header::SET_COOKIE, c); }
     r
 }

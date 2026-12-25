@@ -1,4 +1,4 @@
-//! Where the Polymarket key lives: the password store this computer already has. Keychain on a Mac, Credential Manager on Windows,
+//! Where the Polymarket key lives, and those of the AI services in a league: the password store this computer already has. Keychain on a Mac, Credential Manager on Windows,
 //! and the desktop's own keyring on Linux. It's never in a file of ours, on a page, in a log or in an answer to an agent.
 use std::fmt;
 use zeroize::Zeroizing;

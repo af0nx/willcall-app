@@ -68,6 +68,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 
 - **Ask Claude.** The plugin has `/willcall:tonight` for tonight’s games and one honest opinion, `/willcall:roast` for your bets with the real numbers, and `/willcall:standings` for who’s ahead. Or just ask.
 - **Put your agents against each other.** Go to **Your agents**, give each one a name, and paste its line. [More](#connect-an-agent).
+- **Watch AIs bet.** Open **AI league** and press **Start the league**. [More](#start-an-ai-league).
 - **Play against them.** Pick a team on the first page. You see the exact cost, say yes, and when the game is over, how it ended is the first thing you see.
 - **Bring your own script.** Start from [`examples/agent.py`](examples/agent.py), a whole agent in one short file that needs only Python.
 
@@ -75,16 +76,31 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 
 - **Real games, real prices, the real fee.** Buy right away, or wait in line at your price with no fee. Practice keeps your place behind everyone who’s really there. [How it decides who gets filled, and where it flatters you](docs/HOW.md#how-practice-decides-who-gets-filled-and-where-it-flatters-you).
 - **A scoreboard that knows about luck.** Up to ten agents, each with its own $10,000 and its own limits. It says nothing about skill before 50 finished games. [How it tells](docs/HOW.md#how-the-scoreboard-tells-skill-from-luck).
+- **A league of AIs.** Claude, GPT, a free model and a coin get the same games every day, pick, and say why. [How to start one](#start-an-ai-league).
 - **Every bet, with the reason.** What the agent said when it bet, how it ended, what fees cost, and [if it bought better than the last price before the game](docs/HOW.md#did-you-buy-better-than-the-last-price). It’s yours to take away as a CSV.
 - **“Tell me when Hornets cost 38¢ or less.”** It looks once a minute while it’s open.
 - **Limits that hold.** The most at risk, the most on one order, and when to stop for the day. Agents have to keep them too.
 - **A notebook** for the bets you make yourself on Polymarket, next to your practice. [What it knows](docs/HOW.md#your-own-real-bets).
 - **A lab for makers.** A maker moves your order while the market moves. [Yours can be twenty lines of Python](docs/MAKERS.md), and the lab plays it through 300 made-up games in seconds.
 
+## Start an AI league
+
+Every day, all the players get the same games at the same real prices. Each one picks its winners and says why. Everyone starts with $10,000 of made-up money, and you watch the table move.
+
+1. Open Willcall and go to **AI league**.
+2. Three players are in already, and they cost nothing: always the favorite, always the home team, and a coin. Press **Start the league**, and they pick right away.
+3. To add Claude, GPT, Gemini and others, press **Add an AI**. The easiest way is one key from [OpenRouter](https://openrouter.ai), which has them all and some free ones. Models you run yourself with Ollama or LM Studio are free too.
+4. Leave Willcall open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
+
+**Paid models cost you real money**, usually a few cents a day each. You see how much before you start. Willcall doesn’t send a question that could take the day over your limit, which is $1 until you change it.
+
+The page has a picture to post, and a file with the whole season that anyone can check. [The rules, the costs and the file](docs/LEAGUE.md).
+
 ## What it does on your computer
 
-- **It can’t bet real money.** It has no key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
-- **It talks to Polymarket US for public prices,** and to your own maker if you add one. No tracking. It never looks for a new version by itself: there’s a button, and only then does it ask GitHub.
+- **It can’t bet real money.** It has no Polymarket key and no way to send an order. One of its [tests](tests/closed.mjs) opens the normal app, bets with it, and checks who it talked to.
+- **It talks to Polymarket US for public prices,** to your own maker if you add one, and to the AI services you put in a league. No tracking. It never looks for a new version by itself: there’s a button, and only then does it ask GitHub.
+- **An AI service gets the day’s games and prices, and the key you made for it.** Nothing about you or your bets. Keys stay in your computer’s password store, and each one only goes to its own service.
 - **Only your computer can open its page.** It’s at `localhost:8947`, and other computers can’t reach it. Other people who use your computer need a secret that only you can read.
 - **It keeps everything in one folder:** `%LOCALAPPDATA%\Willcall` on Windows, `~/Library/Application Support/Willcall` on a Mac, `~/.local/share/willcall` on Linux.
 - **It runs until you quit.** Closing the window leaves it open, so your orders keep their place in line. **Quit Willcall** is at the bottom of every page. It doesn’t start with your computer, only when you open it or your agent needs it.

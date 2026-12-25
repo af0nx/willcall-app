@@ -41,7 +41,7 @@ pub fn key(id: &str) -> Option<String> { read::<List>(FILE).ok()??.list.into_ite
 /// The person's own, and names Windows keeps for itself, where a folder can't have them.
 const NOT: [&str; 23] = ["you", "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
 /// A name people can type in a command: Claude Opus is claude-opus. `you` is the person's own account.
-fn plain(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn plain(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let s = name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
     let s = if s.is_empty() { "agent".into() } else { s };
     std::iter::once(s.clone()).chain((2..).map(|i| format!("{s}-{i}"))).find(|x| !NOT.contains(&x.as_str()) && !taken(x)).expect("numbers don’t end")
