@@ -1,7 +1,7 @@
 // The install scripts, run the way people run them, against a made-up GitHub on this computer and in a home of their own: what they put where, and everything they refuse.
 // Usage: node tests/install.mjs path/to/willcall        On Windows it also changes your own Path, and puts it back.
 import { spawn, spawnSync } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { pack } from '../packaging/zip.mjs';
-const bin = path.resolve(process.argv[2]), sys = process.platform, win = sys === 'win32', mac = sys === 'darwin', root = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-install-')), repo = 'af0nx/willcall-app', V = spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1]; let ok = 0, bad = 0;
+const bin = ['', '.exe'].map((x) => path.resolve(process.argv[2]) + x).find((x) => fs.existsSync(x)), sys = process.platform, win = sys === 'win32', mac = sys === 'darwin', root = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-install-')), repo = 'af0nx/willcall-app', V = spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1]; let ok = 0, bad = 0;
 const is = (w, c, x) => { c ? ok++ : bad++; if (!c || process.env.ALL) console.log(`${c ? 'ok  ' : 'FAIL'} ${w}${c ? '' : ' -> ' + (typeof x === 'string' ? x : JSON.stringify(x))?.slice(0, 1500)}`); }, sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 /* the file people download, made the way the release job makes it */
