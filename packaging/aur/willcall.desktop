@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Willcall
+Comment=Practice bets at real prices
+Exec=willcall
+Icon=willcall
+Terminal=false
+Categories=Game;Sports;
