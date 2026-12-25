@@ -15,6 +15,8 @@ The program is built once for each system, by GitHub, when there’s a new versi
 | Arch Linux | [`aur`](aur) | needs to be sent to the AUR | Linux, built and not sent |
 | The list of MCP servers | [`server.json`](server.json) | nothing: programs read it | Not sent |
 
+Some lists want the plugin in a repository of its own, and don’t take one that downloads its program: Anthropic’s directory, Google’s Antigravity and Cursor. `node packaging/standalone.mjs <new folder>` makes that one.
+
 Until there’s a release, the fingerprints in these files are zeros, and none of them installs anything.
 
 ## With each release

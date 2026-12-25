@@ -1,6 +1,6 @@
 name: An idea
 description: Something Willcall should do, or do better
-labels: [idea]
+labels: [enhancement]
 body:
   - type: textarea
     id: want
