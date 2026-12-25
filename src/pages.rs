@@ -26,7 +26,7 @@ pub fn shell(title: &str, at: &str, live: u32, body: Html) -> Response {
             div #say role="status" aria-live="polite" {}
             @if play { div #told role="status" {} }
             main #main data-live=[(live > 0).then_some(live)] { (body) }
-            footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time. Version " (env!("CARGO_PKG_VERSION")) "." } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
+            footer { span { "This page is on your computer. Prices come from Polymarket US. Times are New York time. Version " (env!("CARGO_PKG_VERSION")) ". " button.link type="button" data-do="/api/version" { "Look for a new version" } } button.link type="button" data-do="/api/quit" data-ask=(if play { "Close Willcall? Your practice orders stay in line, and nobody watches them until you open it again." } else { "Close Willcall? Orders already in line stay at Polymarket until they fill or their time is up. Nothing here watches them until you open it again." }) { "Quit " (NAME) } }
             dialog #ask aria-labelledby="askt" { form.stack method="dialog" { p #askt.mid {} div.row { button.btn.go value="yes" { "Yes" } button.btn value="no" { "Go back" } } } }
         }
     } }.into_string()).into_response()
@@ -325,6 +325,10 @@ fn ask(d: &Deal, token: &str, back: &str, now: i64, a: &Real) -> Html {
 /// This program in a command people can paste. Windows shells want double quotes, and Git’s shell there eats backslashes without them.
 fn typed(exe: &str) -> String { if cfg!(windows) { format!("\"{exe}\"") } else if exe.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) { exe.into() } else { format!("'{}'", exe.replace('\'', r"'\''")) } }
 fn exe() -> String { std::env::current_exe().map_or("willcall".into(), |p| p.to_string_lossy().to_string()) }
+/// How to run this same program from a terminal.
+pub fn command() -> String { typed(&exe()) }
+/// A line to copy. `what` says which, for whoever can’t see it.
+pub fn copy(t: &str, what: &str) -> Html { html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" span.sr { " " (what) } } } } }
 /// A place the system gave it for now. A command with that address would stop working.
 fn borrowed(exe: &str) -> Option<&'static str> {
     if exe.contains("/AppTranslocation/") { Some("Move Willcall to your Applications folder first, and open it from there. Until then your Mac runs it from a temporary place, and the lines below would stop working.") }
@@ -333,14 +337,23 @@ fn borrowed(exe: &str) -> Option<&'static str> {
 }
 const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 const AGENT: &str = include_str!("../examples/agent.py");
+/// Text inside an address.
+fn within(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+/// Programs with an address of their own for adding an agent’s tools. They show what it is and ask first.
+fn links(name: &str, server: &serde_json::Value) -> [(&'static str, String); 3] {
+    use base64::Engine;
+    let (mut named, packed) = (server.clone(), within(&base64::engine::general_purpose::STANDARD.encode(server.to_string())));
+    named["name"] = json!(name);
+    [("Cursor", format!("cursor://anysphere.cursor-deeplink/mcp/install?name={name}&config={packed}")), ("VS Code", format!("vscode:mcp/install?{}", within(&named.to_string()))), ("LM Studio", format!("lmstudio://add_mcp?name={name}&config={packed}"))]
+}
 /// Every way to connect an agent. `id`: the one with an account of its own, or empty for the person's.
 pub fn ways(id: &str, key: &str, renew: &str) -> Html {
     let exe = exe();
     let quoted = typed(&exe);
-    let (name, more, mut args) = if id.is_empty() { ("willcall".to_string(), String::new(), vec!["mcp"]) } else { (format!("willcall-{id}"), format!(" --as {id}"), vec!["mcp"]) };
+    let (name, more, mut args) = if id.is_empty() { ("willcall".to_string(), " --start".to_string(), vec!["mcp", "--start"]) } else { (format!("willcall-{id}"), format!(" --as {id}"), vec!["mcp"]) };
     if !id.is_empty() { args.extend(["--as", id]) }
-    let file = serde_json::to_string_pretty(&json!({ "mcpServers": { &name: { "command": exe, "args": args } } })).unwrap_or_default();
-    let copy = |t: &str, what: &str| html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" span.sr { " " (what) } } } };
+    let server = json!({ "command": exe, "args": args });
+    let file = serde_json::to_string_pretty(&json!({ "mcpServers": { &name: &server } })).unwrap_or_default();
     let url = format!("http://127.0.0.1:{}/mcp", place::port());
     let shell = if cfg!(windows) { "Command Prompt" } else { "a terminal" };
     // An agent of its own is connected where it works, so the others there don't get it too.
@@ -350,10 +363,12 @@ pub fn ways(id: &str, key: &str, renew: &str) -> Html {
         @if let Some(why) = borrowed(&exe) { p.note.down { (why) } }
         section.stack { h2 { "Claude Code" } p { (place) } (copy(&format!("claude mcp add{scope} {name} -- {quoted} mcp{more}"), "the line for Claude Code")) }
         section.stack { h2 { "Codex" } p { "Paste this in " (shell) ", then start Codex again." } (copy(&format!("codex mcp add {name} -- {quoted} mcp{more}"), "the line for Codex")) }
-        section.stack { h2 { "Claude Desktop, Cursor, LM Studio and others" } p { "Open the agent’s settings for MCP servers, and add this to its file. In Claude Desktop it’s under Settings, Developer, Edit Config. Then close the agent completely and start it again." } (copy(&file, "the settings")) }
+        @if id.is_empty() { section.stack { h2 { "Claude Desktop" } p { a href=(format!("{}/latest/download/willcall.mcpb", place::releases())) target="_blank" rel="noopener noreferrer" { "Download willcall.mcpb" } " and open it. Claude asks you once, and that’s all." } } }
+        section.stack { h2 { "Cursor, VS Code and LM Studio" } p { "Press the one you have. It asks before it adds anything." } div.row { @for (who, to) in links(&name, &server) { a.btn.small href=(to) { "Add to " (who) } } } }
+        section.stack { h2 { "Any other agent" } p { "Open its settings for MCP servers, and add this to its file. Then close the agent completely and start it again." } (copy(&file, "the settings")) }
         details open[!id.is_empty()] { summary { (if id.is_empty() { "My agent asks for an address, or it’s a script" } else { "Your own script, or an agent that asks for an address" }) } div.stack style="margin-top:10px" { p { "Use this address, with the secret as a Bearer token. It only works on this computer." } (copy(&url, "the address")) div { button.btn.small type="button" data-copy=(key) { "Copy the secret" } " " button.btn.small type="button" data-do=(renew) data-ask="Make a new secret? Agents that use this address have to get the new one." { "Make a new secret" } }
             p { "This is a whole agent in Python. Save it as " b { "agent.py" } ", and run it like this in " (shell) ", with the secret in its place." } (copy(&run, "how to run it")) (copy(AGENT, "the script")) } }
-        section.stack { h2 { "Did it work?" } p { "Ask your agent: “What’s in my Willcall account?” It should say $10,000 of practice money, or what’s left of it. Willcall has to be open." } }
+        section.stack { h2 { "Did it work?" } p { "Ask your agent: “What’s in my Willcall account?” It should say $10,000 of practice money, or what’s left of it. " (if id.is_empty() { "If Willcall is closed, the question opens it." } else { "Willcall has to be open." }) } }
     }
 }
 pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {

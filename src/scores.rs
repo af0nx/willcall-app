@@ -40,6 +40,18 @@ pub fn told(e: &App, n: usize) -> String {
     for p in h.past.iter().rev().take(n) { o.push(format!("- {}, {} ({}): {} shares, {}, cost {}, got {} back, fees of {} included, {}{}.{}{}", time::date(p.end), p.pick, p.title, count(p.tale.shares), paid(&p.tale), money(p.tale.spent), money(p.tale.back), money(p.tale.fee), if p.tale.made() < 0.0 { "lost " } else { "made " }, money(p.tale.made().abs()), against(&p.tale, "You").map_or(String::new(), |x| format!(" {x}")), p.tale.said.iter().filter(|x| !x.why.is_empty()).map(|x| format!(" Reason to {}: “{}”", if x.sold { "sell" } else { "buy" }, x.why)).collect::<String>())) }
     o.join("\n")
 }
+/// Everyone side by side, for the person's own agent: the same numbers as the scoreboard page.
+pub fn everyone(e: &App) -> String {
+    let (own, seats) = (e.see(), lock(&e.players).seats.clone());
+    let tries = tries(e, &own);
+    let mut l = vec![("The customer".to_string(), score(e, own, tries))];
+    l.extend(seats.iter().map(|(p, a)| (p.name.clone(), score(a, a.see(), tries))));
+    l.sort_by(|a, b| b.1.worth.total_cmp(&a.1.worth));
+    let mut o = vec![format!("Practice money at real prices. Everyone started with {}. The order below is only the money right now.", money(START))];
+    for (i, (name, s)) in l.iter().enumerate() { let (h, (word, why)) = (&s.acc.history, words(&s.v)); o.push(format!("{}. {name}{}: {}, {}. {} finished, {} open. Worst fall: {}. {word}: {why}", i + 1, if s.acc.on { "" } else { " (paused)" }, money(s.worth), match s.worth - START { x if x.abs() < 0.005 => "even".into(), x => format!("{} {}", if x < 0.0 { "down" } else { "up" }, money(x.abs())) }, some(h.n, "bet"), s.acc.bets.len(), money(h.fall))) }
+    o.push(if seats.is_empty() { "It’s only the customer so far. Under Your agents in Willcall they can add an agent, and it starts with the same money.".into() } else { format!("The more accounts are compared, the likelier it is that the best one was lucky. It takes {ENOUGH} finished games before a result says anything.") });
+    o.join("\n")
+}
 
 /* ---------- a file to take away ---------- */
 /// Text for a spreadsheet, that can't turn into a formula.

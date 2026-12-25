@@ -2,7 +2,7 @@
 //! An agent can't bet real money. What it suggests waits on the Willcall page until the customer opens it, sees the price and says yes with their passkey.
 //! Practice money is different: an agent bets with it by itself, through tools that only exist while practicing.
 //! `willcall mcp` speaks over stdin and stdout and passes everything on to the copy that's running. The same thing answers at /mcp for agents that prefer an address.
-use crate::{door, market::{CATS, EPS, Event, Line, Team, cat, clean, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, passkey::secret, place, practice::START, states, time};
+use crate::{market::{CATS, EPS, Event, Line, Team, cat, clean, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, own, passkey::secret, place, practice::START, states, time, wake};
 use axum::{Json, body::Bytes, extract::State, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -111,25 +111,32 @@ pub async fn serve(State(e): State<App>, h: HeaderMap, body: Bytes) -> Response 
 }
 
 /// `willcall mcp`: one JSON message on each line, in and out. The app has to be open, because it's the one that knows the account.
-/// `own`: the agent with an account of its own that this is, from `willcall mcp --as name`.
-pub async fn stdio(own: Option<String>) {
+/// `own`: the agent with an account of its own that this is, from `willcall mcp --as name`. `start`: open the app when a question needs it, from `--start`.
+pub async fn stdio(own: Option<String>, start: bool) {
     use std::io::{BufRead, Write};
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).no_proxy().build().expect("could not start");
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(16);
     std::thread::spawn(move || for l in std::io::stdin().lock().lines() { match l { Ok(l) if l.trim().is_empty() => {} Ok(l) => if tx.blocking_send(l).is_err() { break }, Err(_) => break } });
+    // Who it said it is, while the app was closed.
+    let mut hello = None;
     while let Some(l) = rx.recv().await {
+        let v: Value = serde_json::from_str(&l).unwrap_or_default();
+        // Someone else can be at our address while Willcall is closed. They get neither the secret nor the question.
+        let mut ours = wake::open(&http).await;
+        // Connecting and reading what the tools are don’t open anything. A question does.
+        if !ours && start && v["method"] == "tools/call" { ours = wake::up(&http).await }
         // Read each time, so a new secret works without starting the agent again.
         let key = match &own { Some(id) => players::key(id), None => read::<Local>("local.json").ok().flatten().map(|l| l.agent) };
         let gone = own.is_some() && key.is_none();
         let key = key.unwrap_or_default();
-        // Someone else can be at our address while Willcall is closed. They get neither the secret nor the question.
-        let ours = match read::<Local>("local.json").ok().flatten() { Some(l) => door::ours(&http, &l.launch).await.is_some(), None => false };
-        let r = if !ours { Err(()) } else { match http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(key).header("content-type", "application/json").header("x-stdin", "1").body(l.clone()).send().await {
+        let send = |l: String| http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(&key).header("content-type", "application/json").header("x-stdin", "1").body(l).send();
+        if v["method"] == "initialize" { hello = (!ours).then(|| l.clone()) } else if ours && let Some(h) = hello.take() { let _ = send(h).await; }
+        let r = if !ours { Err(()) } else { match send(l).await {
             Ok(r) if r.status() == StatusCode::UNAUTHORIZED => Err(()),
             Ok(r) => r.text().await.map_err(|_| ()),
             Err(_) => Err(()),
         } };
-        let out = r.unwrap_or_else(|_| closed(&serde_json::from_str(&l).unwrap_or_default(), own.is_some(), if gone { GONE } else { SHUT }).map_or(String::new(), |v| v.to_string()));
+        let out = r.unwrap_or_else(|_| closed(&v, own.is_some(), if gone { GONE } else { SHUT }).map_or(String::new(), |v| v.to_string()));
         if !out.is_empty() { let mut o = std::io::stdout().lock(); if writeln!(o, "{out}").and_then(|_| o.flush()).is_err() { break } }
     }
 }
@@ -150,13 +157,13 @@ fn closed(v: &Value, own: bool, why: &str) -> Option<Value> {
 
 /* ---------- the tools ---------- */
 /// `does`: None only reads. Some(false) writes something harmless. Some(true) takes orders out.
-fn tool(name: &str, title: &str, text: &str, props: Value, need: &[&str], does: Option<bool>) -> Value {
+pub fn tool(name: &str, title: &str, text: &str, props: Value, need: &[&str], does: Option<bool>) -> Value {
     json!({ "name": name, "title": title, "description": text, "inputSchema": { "type": "object", "properties": props, "required": need, "additionalProperties": false },
         "annotations": { "title": title, "readOnlyHint": does.is_none(), "destructiveHint": does == Some(true), "idempotentHint": does != Some(false), "openWorldHint": true } })
 }
 static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| tools(place::practice()));
-/// The notebook and what they asked to hear about are the person's own, so an agent with its own account doesn't get them.
-fn listed(own: bool) -> Vec<&'static Value> { TOOLS.iter().filter(|t| !own || t["name"] != "notebook" && t["name"] != "tell_me_when").collect() }
+/// An agent with its own account doesn't get what's the person's own.
+fn listed(own: bool) -> Vec<&'static Value> { TOOLS.iter().filter(|t| !own || !own::ONLY.iter().any(|x| t["name"] == *x)).collect() }
 /// Each kind of money has its own tools, and never the other's.
 fn tools(practice: bool) -> Vec<Value> {
     let market = json!({ "type": "string", "description": "The market id that find_markets gives, like nba/nba-cha-orl-2026-12-23/aec-nba-cha-orl-2026-12-23." });
@@ -185,7 +192,7 @@ fn tools(practice: bool) -> Vec<Value> {
             json!({ "market": market, "pick": pick, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "In cents, so 38 is 38¢. Before the fee, and lower than what it costs now." } }), &[], Some(false)),
         tool("notebook", "The customer’s notebook of real bets", "NOT a bet. It buys and sells nothing. The customer makes real bets themselves on Polymarket’s own site or app, and this notebook remembers them. Give nothing to read it. To write one down, only when the customer tells you they bought something (“I bought 100 Hornets at 41¢”), give market, pick, price_cents, and shares or paid_usd. Never write down a bet they didn’t tell you about, or a practice bet. Only the customer can fix or remove what’s in it.",
             json!({ "market": market, "pick": pick, "shares": { "type": "number", "exclusiveMinimum": 0, "description": "How many shares they bought. Or give paid_usd." }, "paid_usd": { "type": "number", "exclusiveMinimum": 0, "description": "Everything they paid in dollars, fee included. Or give shares." }, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "What they say a share cost, before the fee, in cents: 41 is 41¢. Ask if they didn’t say." }, "waited_in_line": { "type": "boolean", "description": "true if their order waited in line, which has no fee. false or left out if they bought right away." }, "bought": { "type": "string", "enum": ["before_start", "during_game"], "description": "Only for a game that has started: when they bought." } }), &[], Some(false)),
-    ]) } else { l.extend([
+    ]); l.extend(own::tools()) } else { l.extend([
         tool("suggest_bet", "Suggest a bet", "Write a bet on the customer’s Willcall page. This buys nothing: they open it, see the price and say yes with their passkey, or not. The idea is gone after an hour.",
             json!({ "market": market, "pick": pick, "amount_usd": amount, "how": { "type": "string", "enum": ["now", "line"], "description": "now takes what’s for sale and pays the fee. line waits at a price, has no fee, may never fill, and is only for games that haven’t started." }, "price_cents": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "Only for line: the price to wait at." }, "why": why }), &["market", "pick", "amount_usd", "how"], Some(false)),
         tool("suggest_cash_out", "Suggest selling a bet", "Write on the customer’s Willcall page that they could sell a bet they have. This sells nothing until they say yes with their passkey.", json!({ "market": market, "pick": pick, "why": why }), &["market", "pick"], Some(false)),
@@ -225,6 +232,8 @@ async fn call(e: &App, by: &str, name: &str, a: &Value) -> Said {
         "leave_line" => Ok(if e.take_out(text(a, "order")?, "An agent of yours took it out of the line.") { "It’s leaving the line. Look with my_account to see that it’s out, and what it bought before." } else { "That order isn’t in line anymore." }.into()),
         "notebook" => crate::notebook::tool(e, by, a).await,
         "tell_me_when" => crate::alerts::tool(e, by, a).await,
+        "scoreboard" => Ok(crate::scores::everyone(e)),
+        "open_willcall" => own::show(e),
         "stop_everything" => { let n = e.halt("An agent of yours pressed Stop everything."); Ok(format!("{} is off. {} leaving the line. Look with my_account to see that it’s done.", if place::practice() { "Betting" } else { "Real money" }, match n { 0 => "Nothing is".into(), 1 => "One order is".into(), n => format!("{n} orders are") })) }
         _ => Err("Unknown tool.".into()),
     }
@@ -334,7 +343,7 @@ mod tests {
     fn a_closed_app_still_says_hello() {
         let ask = |m: &str| closed(&json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": { "protocolVersion": "2025-06-18" } }), false, SHUT).unwrap();
         assert_eq!(ask("initialize")["result"]["protocolVersion"], "2025-06-18");
-        assert_eq!(ask("tools/list")["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(ask("tools/list")["result"]["tools"].as_array().unwrap().len(), 12);
         assert!(ask("tools/call")["result"]["isError"] == true && ask("what")["error"]["code"] == -32000);
         assert!(closed(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), false, SHUT).is_none());
     }
@@ -343,7 +352,7 @@ mod tests {
         let (real, play) = (tools(false), tools(true));
         for t in &real { let n = t["name"].as_str().unwrap(); assert!(!["bet", "buy", "sell", "order", "practice"].iter().any(|w| n.starts_with(w)), "{n}") }
         // The tools that do bet say so in their name, and don't exist for real money.
-        assert!(play.iter().filter(|t| t["name"].as_str().unwrap().starts_with("practice_")).count() == 2 && !play.iter().any(|t| t["name"].as_str().unwrap().starts_with("suggest")) && (real.len(), play.len()) == (7, 10));
+        assert!(play.iter().filter(|t| t["name"].as_str().unwrap().starts_with("practice_")).count() == 2 && !play.iter().any(|t| t["name"].as_str().unwrap().starts_with("suggest")) && (real.len(), play.len()) == (7, 12));
         let of = |n: &str| real.iter().find(|t| t["name"] == n).unwrap()["description"].as_str().unwrap().to_string();
         assert!(of("suggest_bet").contains("This buys nothing") && of("suggest_cash_out").contains("This sells nothing"));
     }
