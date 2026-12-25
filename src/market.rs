@@ -20,6 +20,8 @@ impl<T> Clone for Cache<T> { fn clone(&self) -> Self { Cache(self.0.clone()) } }
 impl<T> Cache<T> {
     /// People asking for the same thing at the same time wait for one request.
     pub async fn get<F: Future<Output = Res<T>>>(&self, key: &str, ttl: Duration, f: impl FnOnce() -> F) -> Res<Arc<T>> { self.keep(key, |x| x.map_or(ttl.min(Duration::from_secs(2)), |_| ttl), f).await }
+    /// The last answer and its age, for whoever doesn't wait. None: there's none, or a new one is on its way.
+    fn last(&self, key: &str) -> Option<(Res<Arc<T>>, Duration)> { let slot = lock(&self.0).get(key)?.clone(); let s = slot.try_lock().ok()?; s.as_ref().map(|(t, r)| (r.clone(), since(*t, tempo::now()))) }
     /// The same, for answers that know how long they last.
     async fn keep<F: Future<Output = Res<T>>>(&self, key: &str, ttl: impl Fn(Option<&T>) -> Duration, f: impl FnOnce() -> F) -> Res<Arc<T>> {
         let slot = {
@@ -325,8 +327,8 @@ fn age(h: &reqwest::header::HeaderMap) -> (f64, f64) {
 fn ahead(now: i64, date: i64, old: f64) -> i64 { let late = now - date; if late > 0 { (late - (old * 1000.0) as i64).max(0) } else { late } }
 /// The latest price of each market with its time, and when each game starts.
 #[derive(Default)]
-struct Known { prices: HashMap<String, (Option<f64>, i64)>, starts: HashMap<String, (i64, bool)> }
-impl Known { fn price(&mut self, slug: &str, b: Best, at: i64) { if self.prices.len() > 20_000 { self.prices.clear() } if self.prices.get(slug).is_none_or(|x| x.1 <= at) { self.prices.insert(slug.into(), (middle(b), at)); } } }
+struct Known { prices: HashMap<String, (Option<f64>, i64)>, starts: HashMap<String, (i64, bool)>, /* what each side cost last */ tops: HashMap<String, (Best, i64)>, /* every game as the last answer had it, with its score */ games: HashMap<String, Event>, /* the last good list of each kind and when it came, the kinds that failed since, and when a page first asked */ lists: HashMap<&'static str, (Arc<Vec<Event>>, i64)>, away: Vec<&'static str>, asked: i64 }
+impl Known { fn price(&mut self, slug: &str, b: Best, at: i64) { if self.prices.len() > 20_000 { self.prices.clear() } if self.prices.get(slug).is_none_or(|x| x.1 <= at) { self.prices.insert(slug.into(), (middle(b), at)); if self.tops.len() > 20_000 { self.tops.clear() } self.tops.insert(slug.into(), (b, at)); } } }
 /// Copies share the same speed limits and the same answers.
 #[derive(Clone)]
 pub struct Market {
@@ -346,13 +348,54 @@ impl Market {
     pub fn off(&self) -> i64 { self.off.load(Relaxed) }
     /// A list of games. Its prices and starts are remembered, so nobody has to ask for them again.
     async fn list(&self, path: String) -> Res<Value> {
+        let league = path.split('/').nth(3).unwrap_or("").to_string();
         let (v, old, _) = self.dated(path).await?;
         let (at, mut k) = (tempo::now() - self.secs(old).as_millis() as i64, lock(&self.seen));
         for (slug, b) in best(&v) { k.price(&slug, b, at) }
         if k.starts.len() > 20_000 { k.starts.clear() }
         k.starts.extend(starts(&v));
+        // The same answer has the score, so nobody asks for it.
+        if let Some(c) = CATS.iter().find(|c| c.leagues.contains(&league.as_str())) {
+            if k.games.len() > 5000 { k.games.clear() }
+            for mut g in v["events"].as_array().into_iter().flatten().filter_map(|e| parse_event(e, c, &league, true)).filter(|g| g.game) { g.lines[0].desc.clear(); for t in [&g.lines[0].long, &g.lines[0].short] { crate::faces::learn(c.id, t) } k.games.insert(g.id.clone(), g); }
+        }
         Ok(v)
     }
+    /// A game as the last list had it, score and all. It never asks for anything.
+    pub fn game(&self, id: &str) -> Option<Event> { lock(&self.seen).games.get(id).cloned() }
+    /// What a side costs right now, as the last answer had it, and when that was.
+    pub fn costs(&self, slug: &str, long: bool) -> Option<(f64, i64)> { let ((bid, ask), at) = *lock(&self.seen).tops.get(slug)?; Some((if long { ask? } else { round(1.0 - bid?) }, at)) }
+    /// The last list of one kind, for a page that doesn't wait. A new one is on its way if it's old. Err(true): the exchange didn't answer. Err(false): nothing came yet.
+    pub fn ready(&self, c: &'static Cat) -> Result<Arc<Vec<Event>>, bool> {
+        let (was, now) = (lock(&self.seen).lists.get(c.id).cloned(), tempo::now());
+        let old = |secs: f64| was.as_ref().is_none_or(|x| now - x.1 >= self.secs(secs).as_millis() as i64);
+        if old(60.0) { let m = self.clone(); tokio::spawn(async move { if m.events(c).await.is_err() { let mut k = lock(&m.seen); if !k.away.contains(&c.id) { k.away.push(c.id) } } }); }
+        if old(900.0) { return Err(lock(&self.seen).away.contains(&c.id)) }
+        was.map(|x| x.0).ok_or(false)
+    }
+    /// Why a page has nothing to show. None: it only just asked.
+    pub fn quiet(&self, away: bool) -> Option<&'static str> {
+        let (mut k, now) = (lock(&self.seen), tempo::now());
+        if k.asked == 0 { k.asked = now }
+        if away { Some(crate::welcome::AWAY) } else { (now - k.asked > 4000).then_some(crate::welcome::SLOW) }
+    }
+    /// Everything about one market that a page can show without waiting, and whether that's all of it.
+    pub fn at_hand(&self, c: &str, id: &str, slug: &str) -> Option<(Event, Line, Arc<Book>, bool)> {
+        let (list, at) = lock(&self.seen).lists.get(c).cloned()?;
+        if tempo::now() - at >= self.secs(900.0).as_millis() as i64 { return None }
+        let mut e = list.iter().find(|e| e.id == id)?.clone();
+        let more = self.extras.last(id);
+        if let Some(Ok(l)) = more.as_ref().map(|x| &x.0) { e.lines.extend(l.iter().cloned()) }
+        let l = e.lines.iter().find(|l| l.slug == slug)?.clone();
+        let (top, book) = (lock(&self.seen).tops.get(slug).copied(), self.books.last(slug).filter(|x| x.1 < self.secs(60.0)).and_then(|x| x.0.ok()));
+        // A price from the lists that's a while old: the new one is on its way, so the page looks again in a second.
+        let whole = book.is_some() && (more.is_some() || !e.game) && !(self.shared(slug) && top.is_none_or(|t| tempo::now() - t.1 > self.secs(8.0).as_millis() as i64));
+        let b = match (book, top) { (Some(b), Some((t, at))) if at > b.at => Arc::new(b.trim(t)), (Some(b), _) => b,
+            // Only the best price of each side. How many are there comes in a moment, and nothing is bought from this page.
+            (None, t) => { let (bid, ask) = t.map_or((l.bid, l.ask), |t| t.0); ask.or(bid)?; Arc::new(Book { bids: bid.map(|p| (p, 1.0)).into_iter().collect(), asks: ask.map(|p| (p, 1.0)).into_iter().collect(), open: true, at, ..Book::default() }) } };
+        Some((e, l, b, whole))
+    }
+    fn keep(&self, c: &'static Cat, l: &[Event]) { let mut k = lock(&self.seen); k.lists.insert(c.id, (Arc::new(l.to_vec()), tempo::now())); k.away.retain(|x| *x != c.id); }
     /// Does its price come in a list with others?
     pub fn shared(&self, slug: &str) -> bool { lock(&self.from).contains_key(slug) }
     /// What the last answers said about a market. It never asks for anything, and with a wrong clock nobody can say what came before the start.
@@ -390,6 +433,7 @@ impl Market {
                 out.extend(v["events"].as_array().into_iter().flatten().filter_map(|e| parse_event(e, c, "", false)).filter(|e| e.end.is_none_or(|t| t >= now)));
                 // Markets that are still undecided come first.
                 out.sort_by_key(|e| !e.lines.iter().any(Line::open));
+                self.keep(c, &out);
                 return Ok(out);
             }
             let mut fail = None;
@@ -411,6 +455,7 @@ impl Market {
             }
             if let (true, Some(e)) = (out.is_empty(), fail) { return Err(e) }
             tidy(&mut out);
+            self.keep(c, &out);
             Ok(out)
         }).await
     }

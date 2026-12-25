@@ -5,6 +5,7 @@ mod agents;
 mod alerts;
 mod door;
 mod exchange;
+mod faces;
 mod house;
 mod lab;
 mod makers;

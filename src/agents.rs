@@ -276,9 +276,20 @@ pub async fn search(e: &App, words: &str, only: &str) -> Result<Vec<Event>, Stri
     let mut got = set.join_all().await;
     got.sort_by_key(|x| x.0);
     if got.iter().all(|x| x.1.is_err()) { return Err("We can’t reach Polymarket’s prices right now. Try again in a moment.".into()) }
-    let mut out: Vec<Event> = got.into_iter().filter_map(|x| x.1.ok()).flat_map(|l| l.iter().filter(|ev| !ev.over() && matches(ev, &words) && (!tonight || ev.start < now + 86_400_000)).cloned().collect::<Vec<_>>()).collect();
+    Ok(sift(got.into_iter().filter_map(|x| x.1.ok()), &words, tonight, now))
+}
+fn sift(got: impl Iterator<Item = std::sync::Arc<Vec<Event>>>, words: &[String], tonight: bool, now: i64) -> Vec<Event> {
+    let mut out: Vec<Event> = got.flat_map(|l| l.iter().filter(|ev| !ev.over() && matches(ev, words) && (!tonight || ev.start < now + 86_400_000)).cloned().collect::<Vec<_>>()).collect();
     if tonight { out.sort_by_key(|e| e.start) }
-    Ok(out)
+    out
+}
+/// The same search for a page, on what's known already, and whether that's everything. New lists are on their way. Err: nothing is known yet, and why.
+pub fn at_hand(e: &App, words: &str, only: &str) -> Result<(Vec<Event>, bool), Option<&'static str>> {
+    let (words, tonight): (Vec<String>, bool) = (words.to_lowercase().split_whitespace().map(Into::into).collect(), words.trim().is_empty() && only.is_empty());
+    let got: Vec<_> = CATS.iter().filter(|c| if only.is_empty() { !tonight || !c.leagues.is_empty() } else { c.id == only }).map(|c| e.m.ready(c)).collect();
+    if !got.is_empty() && got.iter().all(Result::is_err) { return Err(e.m.quiet(got.iter().all(|x| x.as_ref().is_err_and(|away| *away)))) }
+    let whole = got.iter().all(|x| x.as_ref().map_or_else(|away| *away, |_| true));
+    Ok((sift(got.into_iter().flatten(), &words, tonight, time::now()), whole))
 }
 async fn find(e: &App, a: &Value) -> Said {
     let l = search(e, a["search"].as_str().unwrap_or(""), &a["category"].as_str().unwrap_or("").trim().to_lowercase()).await?;

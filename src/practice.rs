@@ -15,7 +15,7 @@ const BLINK: f64 = 60.0;
 struct Spot {
     id: String, send: Send, state: Where, filled: f64, usd: f64, fee: f64,
     /* others waiting at a better price, and before us at ours */ better: f64, level: f64, /* for sale at our price or less, already counted */ took: f64, /* shares ever traded there, and when we last looked */ traded: f64, at: i64,
-    /* when it got in line, and if we've seen the line since */ #[serde(default)] since: i64, #[serde(default)] seen: bool,
+    /* when it got in line, and if we've seen the line since */ #[serde(default)] since: i64, #[serde(default)] seen: bool, /* how many were before us when it got there */ #[serde(default)] first: f64,
 }
 impl Spot {
     fn left(&self) -> f64 { (self.send.shares - self.filled).max(0.0) }
@@ -46,7 +46,7 @@ impl Till {
         self.n += 1;
         let at = |f: &dyn Fn(f64) -> bool| View::sum(&v.buy, f);
         let state = match self.refuse(s, rate, v) { Some(w) => Where::Refused(w.into()), None => Where::Waiting };
-        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, since: c.now, seen: !c.past(v.at, 1.5), state };
+        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, since: c.now, seen: !c.past(v.at, 1.5), first: at(&|p| p > s.price - EPS), state };
         self.spots.insert(0, o);
         if self.spots[0].waits() && s.life == Life::Now {
             // Take what's there, from the best price on, and drop the rest.
@@ -90,7 +90,7 @@ impl Till {
         if !v.open || (!o.seen && v.at <= o.since) { return }
         let p = o.send.price;
         let (moved, watched) = (if o.seen { (v.traded - o.traded).max(0.0) } else { 0.0 }, !c.past(o.at, BLINK));
-        if !o.seen { (o.seen, o.better, o.level) = (true, View::sum(&v.buy, |x| x > p + EPS), View::sum(&v.buy, |x| (x - p).abs() < EPS)) }
+        if !o.seen { (o.seen, o.better, o.level) = (true, View::sum(&v.buy, |x| x > p + EPS), View::sum(&v.buy, |x| (x - p).abs() < EPS)); o.first = o.better + o.level }
         let mut n = 0.0;
         if moved > EPS && let Some(last) = v.last {
             // Someone sold for less than we offer. They would have sold to us first.
@@ -151,6 +151,8 @@ impl Practice {
     }
     pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::says) }
     pub fn cancel(&self, id: &str) -> Said<()> { self.change(|t| t.cancel(id)) }
+    /// Shares that go before this order, now and when it got in line.
+    pub fn ahead(&self, id: &str) -> Option<(f64, f64)> { lock(&self.till).spots.iter().find(|o| o.id == id && o.waits()).map(|o| (o.better + o.level, o.first.max(o.better + o.level))) }
     pub async fn whole(&self) -> Said<Whole> {
         let l: Vec<String> = lock(&self.till).held.iter().map(|h| h.slug.clone()).collect();
         // All at once, so an account with bets everywhere doesn't stand still while they come one by one.
