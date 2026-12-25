@@ -1,5 +1,5 @@
 //! The scoreboard and the results of each practice account: what every bet did, what the agent said about it, and how much of it luck could explain.
-use crate::{market::lock, office::App, orders::{Bet, Limits, Real, cents, count, money}, pages::{gain, oops, shell, stamp, stranger}, place, players, practice::START, start::{Beat, beat, told as against}, results::{ENOUGH, Past, Said, Tale, Verdict, Word, often, random, verdict}, time};
+use crate::{market::lock, office::App, orders::{Bet, Limits, Real, cents, count, money}, pages::{gain, oops, shell, stamp, stranger}, place, players, practice::START, start::{Beat, beat, told as against}, results::{ENOUGH, Past, Said, Tale, Verdict, Word, often, random, verdict}, time, tonight::{idle, portrait}};
 use axum::{Router, extract::{Path, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use std::sync::Arc;
@@ -93,17 +93,19 @@ fn chart(l: &[(i64, f64)], big: bool) -> Html {
         figcaption.split { span { (time::date(a.0)) } span.read { (money(z.1)) " now" } span { (time::date(z.0)) } }
     } }
 }
-fn row(name: &str, id: &str, s: &Score, own: bool) -> Html {
+/// What the table has a column for. One where nobody has anything yet is left out.
+struct Has { fees: bool, waited: bool, beat: bool, fall: bool }
+fn row(name: &str, id: &str, s: &Score, own: bool, has: &Has) -> Html {
     let (h, (word, why)) = (&s.acc.history, words(&s.v));
     let w = s.acc.waited;
     html! { tr {
-        th scope="row" { a href={ "/results/" (id) } { (name) } @if !s.acc.on { span.sm.mut { (if own { " betting is off" } else { " paused" }) } } (chart(&h.money, false)) }
+        th scope="row" { div.side { (portrait(id, &s.acc).svg("")) div { a href={ "/results/" (id) } { (name) } @if !s.acc.on { span.sm.mut { (if own { " betting is off" } else { " paused" }) } } } } (chart(&h.money, false)) }
         td data-l="Money now" { b.mid { (money(s.worth)) } br; (gain(s.worth - START)) }
         td data-l="Bets finished" { (h.n) @if !s.acc.bets.is_empty() { span.sm.mut { br; (s.acc.bets.len()) " open" } } }
-        td data-l="Paid in fees" { (money(h.fees)) }
-        td data-l="Saved by waiting" { @if w.asked > 0.0 { (gain(w.saved)) } @else { span.mut { "Hasn’t waited" } } }
-        td data-l="Against the last price" { @if s.b.games > 0 { (points(&s.b)) br; span.sm.mut { (some(s.b.games, "game")) } } @else { span.mut { "Nothing yet" } } }
-        td data-l="Worst fall" { (money(h.fall)) }
+        @if has.fees { td data-l="Paid in fees" { (money(h.fees)) } }
+        @if has.waited { td data-l="Saved by waiting" { @if w.asked > 0.0 { (gain(w.saved)) } @else { span.mut { "Hasn’t waited" } } } }
+        @if has.beat { td data-l="Against the last price" { @if s.b.games > 0 { (points(&s.b)) br; span.sm.mut { (some(s.b.games, "game")) } } @else { span.mut { "Nothing yet" } } } }
+        @if has.fall { td data-l="Worst fall" { (money(h.fall)) } }
         td.luck data-l="Skill or luck?" { b { (word) } br; span.sm.mut { (why) } }
     } }
 }
@@ -114,30 +116,33 @@ async fn board(State(e): State<App>, h: HeaderMap) -> Response {
     let seats = lock(&e.players).seats.clone();
     let mut l = vec![("You".to_string(), "you".to_string(), score(&e, own, tries))];
     l.extend(seats.iter().map(|(p, a)| (p.name.clone(), p.id.clone(), score(a, a.watch(), tries))));
-    l.sort_by(|a, b| b.2.worth.total_cmp(&a.2.worth));
+    l.sort_by(|a, b| idle(&a.2.acc).cmp(&idle(&b.2.acc)).then(b.2.worth.total_cmp(&a.2.worth)));
+    let any = |f: &dyn Fn(&Score) -> bool| l.iter().any(|x| f(&x.2));
+    let has = Has { fees: any(&|s| s.acc.history.fees > 0.0), waited: any(&|s| s.acc.waited.asked > 0.0), beat: any(&|s| s.b.games > 0), fall: any(&|s| s.acc.history.n > 0) };
     let good: Vec<&str> = l.iter().filter(|x| x.2.v.word == Word::More).map(|x| x.0.as_str()).collect();
     let gone = lock(&e.players).again;
     shell("Scoreboard", "scores", 5, html! { div.stack.wide {
-        div { h1 { "Scoreboard" } p { @if seats.is_empty() { "It’s only you so far. Add an agent and it starts with the same $10,000." }
-            @else if l.iter().all(|x| x.2.v.word == Word::Early) { "No winner yet. The order below is only the money right now, and it takes " (ENOUGH) " finished games before that says anything." }
+        div.till-top { div { h1 { "Scoreboard" } p { @if seats.is_empty() { "It’s only you so far. Add an agent and it starts with the same $10,000." }
+            @else if l.iter().all(|x| x.2.v.word == Word::Early) { "No winner yet. It takes " (ENOUGH) " finished games before the order says anything." }
             @else if good.is_empty() { "No winner. Luck can explain everyone who’s ahead." }
             @else { (good.join(" and ")) (if good.len() == 1 && good[0] != "You" { " is" } else { " are" }) " doing better than luck easily explains, so far." } } }
-        table.board { thead { tr { @for x in ["", "Money now", "Bets finished", "Paid in fees", "Saved by waiting", "Against the last price", "Worst fall", "Skill or luck?"] { th scope="col" { (x) } } } } tbody { @for (name, id, s) in &l { (row(name, id, s, id == "you")) } } }
+            @if !seats.is_empty() && has.fall { a.btn href="/week?of=agents" { "Make a picture of it" } } }
+        table.board { thead { tr { @for (x, on) in [("", true), ("Money now", true), ("Bets finished", true), ("Paid in fees", has.fees), ("Saved by waiting", has.waited), ("Against the last price", has.beat), ("Worst fall", has.fall), ("Skill or luck?", true)] { @if on { th scope="col" { (x) } } } } } tbody { @for (name, id, s) in &l { (row(name, id, s, id == "you", &has)) } } }
         (players::invite(&e, false))
-        section.stack { h2 { "How we tell skill from luck" }
-            p { "We play each account’s finished bets again 4,000 times, with the same prices and shares, and let chance decide every game. If many of those do as well, luck explains the result." }
+        details.fold #luck { summary { "How we tell skill from luck" } div.stack {
+            p { "We play each account’s finished bets again 4,000 times at the same prices, and let chance decide every game. If many of those do as well, luck explains the result." }
             p { "All bets on one game count as one, and open bets that are losing count against you. The more accounts you compare, the likelier it is that the best one was lucky, so we ask for more proof."
                 @if tries > 1 { " You’ve tried " (tries) (if gone > 0 { ", counting the ones you removed or started over." } else { "." }) } }
-            p.sm.mut { "Made-up money, real prices. Doing well here doesn’t mean doing well with real money." } }
+            p.sm.mut { "Doing well here doesn’t mean doing well with real money." } } }
     } })
 }
 /// 1.2¢ better, in color.
 pub fn points(b: &Beat) -> Html { let x = (b.by * 1000.0).round() / 1000.0; html! { span.up[x > 0.0].down[x < 0.0] { @if x == 0.0 { "The same" } @else { (cents(x.abs())) (if x > 0.0 { " better" } else { " worse" }) } } } }
 /// Did they buy better than the last price? `who`: you or it.
 pub fn bought(b: &Beat, tries: usize, who: &str) -> Html { html! { section.stack #start { h2 { "Against the last price" }
-    @if b.games > 0 { p { (b.says(who)) } p { (b.luck(tries)) } } @else { p { "Did you buy better than the price when the game started? It says how good your bets are long before winning and losing do. " (b.says(who)) } }
+    @if b.games > 0 { p { (b.says(who)) } p { (b.luck(tries)) } } @else { p { "Buying for less than the price when the game starts is an early sign of good picks. " (b.says(who)) } }
     @if let Some(x) = b.out() { p.sm.mut { (x) } }
-    p.sm.mut { "Buying under the last price is a good sign, and no promise of profit: that price can be wrong too." } } } }
+    @if b.games > 0 { p.sm.mut { "Buying under the last price is a good sign, and no promise of profit: that price can be wrong too." } } } } }
 /// One account by its name in an address, and what to call it.
 fn find(e: &App, id: &str) -> Option<(String, App)> { if id == "you" { return Some(("You".into(), e.clone())) } let (p, a) = lock(&e.players).find(id)?; Some((p.name, a)) }
 fn quote(s: &Said) -> Html { html! { p.sm { @if s.why.is_empty() { span.mut { (s.by) " gave no reason to " (if s.sold { "sell" } else { "buy" }) "." } } @else { "“" (s.why) "” " span.mut { (s.by) @if s.sold { ", when selling" } } } } } }
@@ -160,10 +165,13 @@ async fn results(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> 
     let (w, line) = (a.waited, a.active().collect::<Vec<_>>());
     // Fees of buying right away, on finished and open bets alike.
     let now_shares: f64 = h.past.iter().map(|p| &p.tale).chain(a.bets.iter().map(|b| &b.tale)).map(|t| t.shares - t.line).sum();
+    // Someone who never bet gets no zeros to read.
+    let empty = idle(a) && w.asked < 0.005;
     shell(&if own { "Your results".into() } else { format!("{name}, results") }, "scores", 5, html! { div.stack.wide {
-        div.till-top { div { h1 { (if own { "Your results" } else { &name }) } p { "Made-up money, real prices. " @if !a.on { (if own { "Betting is off." } else { "This agent is paused." }) } } }
-            div.row { a.btn href={ "/results/" (id) "/csv" } download { "Download as CSV" } @if !own { a.btn href={ "/agents/" (id) } { "Connect or change" } } } }
-        dl.facts { div { dt { "in all, " (if s.worth < START { "down " } else { "up " }) (money((s.worth - START).abs())) } dd { (money(s.worth)) } } div { dt { "bets finished" } dd { (h.n) } } div { dt { "paid in fees" } dd { (money(h.fees)) } } div { dt { "worst fall from a high point" } dd { (money(h.fall)) } } }
+        div.till-top { div.side { (portrait(&id, a).svg("big")) div { h1 { (if own { "Your results" } else { &name }) } p { "Made-up money, real prices. " @if !a.on { (if own { "Betting is off." } else { "This agent is paused." }) } } } }
+            div.row { @if own && h.n > 0 { a.btn href="/week" { "Your week as a picture" } } @if !empty { a.btn href={ "/results/" (id) "/csv" } download { "Download as CSV" } } @if !own { a.btn href={ "/agents/" (id) } { "Connect or change" } } } }
+        @if empty { div.blank.big { p { "None yet. A bet lands here when its game ends, or when it’s sold." } } } @else {
+        dl.facts { div { dt { "in all, " (if s.worth < START { "down " } else { "up " }) (money((s.worth - START).abs())) } dd { (money(s.worth)) } } div { dt { (if h.n == 1 { "bet finished" } else { "bets finished" }) } dd { (h.n) } } div { dt { "paid in fees" } dd { (money(h.fees)) } } div { dt { "worst fall from a high point" } dd { (money(h.fall)) } } }
         (chart(&h.money, true))
         div.cols {
             div.stack.wide {
@@ -175,16 +183,16 @@ async fn results(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> 
                     @if let Some(t) = h.before { p.sm.mut { "Bets that ended before " (time::date(t)) " aren’t listed. That version of Willcall didn’t keep them." } } }
             }
             div.stack.wide {
-                section.tint.stack { h2 { (word) } p { (why) } p.sm.mut { "See " a href="/scores" { "how we tell skill from luck" } "." } }
-                (bought(&s.b, s.tries, if own { "you" } else { "it" }))
-                section.stack { h2 { "Buying right away or waiting" }
-                    @if now_shares > 0.005 { p { "Right away: " b { (money(h.fees)) } " in fees, buying and selling." } } @else { p { "Nothing bought right away yet." } }
-                    @if w.asked > 0.0 { p { "Waiting: no fee. " (count(w.got)) " of " (count(w.asked)) " shares came" @if w.got > 0.0 { ", for " b { (money(w.saved.abs())) (if w.saved < 0.0 { " more" } else { " less" }) } " than buying them right away when asked" } "." } @if w.got < w.asked - 0.005 { p.sm.mut { "The ones that didn’t come are a cost too, and not in that number." } } } @else { p { "Nothing has finished waiting in line yet." } } }
+                @if h.n > 0 { section.tint.stack { h2 { (word) } p { (why) } p.sm.mut { a href="/scores#luck" { "How we tell skill from luck" } } } }
+                @if s.b.games > 0 || s.b.out().is_some() { (bought(&s.b, s.tries, if own { "you" } else { "it" })) }
+                @if w.asked > 0.0 { section.stack { h2 { "Buying right away or waiting" }
+                    @if now_shares > 0.005 { p { "Right away: " b { (money(h.fees)) } " in fees, buying and selling." } }
+                    p { "Waiting: no fee. " (count(w.got)) " of " (count(w.asked)) " shares came" @if w.got > 0.0 { ", for " b { (money(w.saved.abs())) (if w.saved < 0.0 { " more" } else { " less" }) } " than buying them right away when asked" } "." } @if w.got > 0.0 && w.got < w.asked - 0.005 { p.sm.mut { "The ones that didn’t come are a cost too, and not in that number." } } } }
                 @if !a.bets.is_empty() { section.stack { h2 { "Open bets" } ul.list { @for b in &a.bets { (open(b, a)) } } } }
                 @if !line.is_empty() { section.stack { h2 { "In line" } ul.list { @for o in &line { li { b { (o.to.pick) } p.sm.mut { (count(o.left())) " shares at " (cents(o.part.as_ref().map_or(o.price, |p| p.send.price))) } @if !o.why.is_empty() { (quote(&Said { by: o.by.clone(), why: o.why.clone(), sold: false })) } } } } } }
                 @if let Some(Limits { risk, order, day }) = a.limits.filter(|_| !own) { p.sm.mut { "Its limits: " (money(risk)) " at risk at once, " (money(order)) " on one order, " (money(day)) " lost in a day." } }
             }
-        }
+        } }
     } })
 }
 async fn take(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> Response {

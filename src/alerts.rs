@@ -103,12 +103,12 @@ fn list(l: &[Wish], title: bool) -> Html { html! { ul.list { @for w in l { li.sp
 pub fn here(e: &App, ev: &Event, l: &Line) -> Html {
     if !l.lines_up() || ev.over() { return html! {} }
     let have: Vec<Wish> = e.alerts.all().into_iter().filter(|w| w.hit.is_none() && w.to.slug == l.slug).collect();
-    html! { section.stack #when { div { h2 { "Tell me when" } p { "Willcall looks about once a minute while it’s open, and tells you at the top of its pages. It buys nothing." } }
+    html! { details.fold #when open[!have.is_empty()] { summary { "Tell me when it costs less" } div.stack { p { "Willcall looks about once a minute while it’s open, and tells you at the top of its pages. It buys nothing." }
         form.row data-do="/api/alerts" data-notify data-clear data-body=(json!({ "cat": ev.cat, "event": ev.id, "slug": l.slug })) {
             label { "Which side" select data-j="side" { option value="long" { (Target::new(ev, l, true).pick) } option value="short" { (Target::new(ev, l, false).pick) } } }
             label { "Costs this or less" span.unit.after { i { "¢" } input data-j="price:cents" inputmode="decimal" autocomplete="off" required placeholder=(ask(l, true).map_or("38".into(), |p| cents((p - 0.02).max(0.01)).replace('¢', ""))); } }
             button.btn type="submit" { "Tell me" } }
-        @if !have.is_empty() { (list(&have, false)) } } }
+        @if !have.is_empty() { (list(&have, false)) } } } }
 }
 /// All of them, under the markets.
 pub fn all(e: &App) -> Html { let l: Vec<Wish> = e.alerts.all().into_iter().filter(|w| w.hit.is_none()).collect(); html! { @if !l.is_empty() { section.stack { h2 { "Prices you’re waiting for" } (list(&l, true)) } } } }

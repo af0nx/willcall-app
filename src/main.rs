@@ -5,10 +5,13 @@ mod agents;
 mod alerts;
 mod door;
 mod exchange;
+mod faces;
 mod house;
+mod how;
 mod lab;
 mod makers;
 mod market;
+mod morning;
 mod newer;
 mod notebook;
 mod office;
@@ -25,8 +28,10 @@ mod scores;
 mod start;
 mod states;
 mod time;
+mod tonight;
 mod vault;
 mod wake;
+mod week;
 mod welcome;
 mod window;
 // Only the real password store needs it.
@@ -78,7 +83,7 @@ async fn main() {
     let e = match Office::open() { Ok(e) => e, Err(x) => { window::trouble("Willcall can’t open", &format!("It couldn’t use its own files, and left them as they are.\n{x}\nIf that says permission or access denied, make sure you can write in that folder. If the disk is full, make some room. If the file is broken, move it somewhere else and open Willcall again: that part starts over."), quiet); std::process::exit(1) } };
     e.start();
     if place::practice() { notebook::start(&e); alerts::start(&e) }
-    let app = Router::new().route("/", get(pages::home)).route("/open", get(pages::open)).route("/markets", get(pages::markets)).route("/market/{cat}/{event}/{slug}", get(pages::market)).route("/confirm/{token}", get(pages::confirm)).route("/agents", get(pages::connect)).route("/makers", get(pages::makers)).route("/ui/{file}", get(pages::file))
+    let app = Router::new().route("/", get(pages::home)).route("/open", get(pages::open)).route("/markets", get(pages::markets)).route("/market/{cat}/{event}/{slug}", get(pages::market)).route("/confirm/{token}", get(pages::confirm)).route("/agents", get(pages::connect)).route("/makers", get(pages::makers)).route("/how", get(how::page)).route("/week", get(week::page)).route("/ui/{file}", get(pages::file))
         .route("/mcp", post(agents::serve)).route("/launch", get(door::here).post(door::launch)).merge(office::routes()).merge(scores::routes()).merge(newer::routes()).layer(middleware::from_fn(guard)).with_state(e.clone());
     let url = door::way_in(&e);
     if quiet { println!("Willcall is open on port {}.", place::port()) } else { show(&url); eprintln!("Willcall is open. To close it, press Quit Willcall on the page, or Ctrl+C here.") }
