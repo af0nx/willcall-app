@@ -8,12 +8,14 @@ use serde_json::json;
 
 const FILE: &str = "seen.json";
 const DAY: i64 = 86_400_000;
+/// An open page looks every few seconds, so a quarter of an hour without it means that nobody was here.
+const GAP: i64 = 900_000;
 /// Until when they said they've seen everything. The rest came later, and older files don't have it.
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Seen { at: i64, /* when the first page was last open */ #[serde(default)] here: i64, /* how long nobody had opened it */ #[serde(default)] gone: i64, /* when this visit began, and when the one before it ended */ #[serde(default)] came: i64, #[serde(default)] left: i64, /* agents that had more money than they did */ #[serde(default)] front: Vec<String> }
 impl Seen {
     /// Did they have the page open when it happened? What ended while the program was closed is only found out a moment after it opens.
-    fn live(&self, from: i64, end: i64) -> bool { from > self.came || end > self.came + 180_000 }
+    fn live(&self, from: i64, end: i64) -> bool { from > self.came - GAP || end > self.came + 180_000 }
 }
 fn seen() -> Seen { read(FILE).ok().flatten().unwrap_or_default() }
 fn keep(s: &Seen) -> std::io::Result<()> { write(FILE, &serde_json::to_vec(s).unwrap_or_default()) }
@@ -133,8 +135,7 @@ fn days(ms: i64) -> String { let n = (ms as f64 / DAY as f64).round() as i64; if
 pub fn since(e: &App, a: &Real, others: &[(String, String, Real)], now: i64) -> Option<News> {
     let mut s = seen();
     if now < s.here || now - s.here > 60_000 {
-        // An open page looks every few seconds, so a quarter of an hour without it means that nobody was here.
-        if now < s.here || now - s.here > 900_000 { if s.here > 0 && now - s.here > DAY / 2 { s.gone = now - s.here } (s.left, s.came) = (s.here.min(now), now) }
+        if now < s.here || now - s.here > GAP { if s.here > 0 && now - s.here > DAY / 2 { s.gone = now - s.here } (s.left, s.came) = (s.here.min(now), now) }
         s.here = now;
         let _ = keep(&s);
     }
@@ -170,11 +171,11 @@ mod tests {
     }
     #[test]
     fn what_they_saw_happen_isnt_told_as_missed() {
-        let lead = |s: Seen| news(&account(&[(NOW, Some(1.0), 100.0)]), &[], &[], &s, NOW).unwrap().body.into_string();
+        let lead = |bought: i64, came: i64, gone: i64| { let mut a = account(&[(NOW, Some(1.0), 100.0)]); a.history.past[0].at = NOW - bought; news(&a, &[], &[], &Seen { came: NOW - came, gone, ..Seen::default() }, NOW).unwrap().body.into_string() };
         // Bought during this visit, or over after they'd been here for a while.
-        assert!(lead(Seen { came: NOW - 5000, ..Seen::default() }).contains("Just now") && Seen { came: NOW - 600_000, ..Seen::default() }.live(NOW - DAY, NOW));
+        assert!(lead(60_000, 90_000, 0).contains("Just now") && lead(DAY, 600_000, 0).contains("Just now"));
         // Found out right after opening, so it ended while they were gone.
-        assert!(lead(Seen { came: NOW - 500, ..Seen::default() }).contains("While you were away") && lead(Seen { came: NOW - 500, gone: 5 * DAY, ..Seen::default() }).contains("It’s been 5 days."));
+        assert!(lead(DAY, 5000, 0).contains("While you were away") && lead(6 * DAY, 5000, 5 * DAY).contains("It’s been 5 days."));
     }
     #[test]
     fn it_tells_the_night_like_a_friend() {
