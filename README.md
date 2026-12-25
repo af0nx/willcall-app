@@ -56,7 +56,7 @@ If there’s nothing to download, the first version isn’t out yet.
 
 ### Build it
 
-Install [Rust](https://rustup.rs) (on Windows, say yes when it offers Microsoft’s build tools). Then, in a terminal, in the folder with this code:
+Install [Rust](https://rustup.rs) and a C compiler: on Windows, say yes when Rust’s installer offers Microsoft’s build tools, on a Mac run `xcode-select --install`, and on Linux it’s a package, like `gcc` or `build-essential`. Then, in a terminal, in the folder with this code:
 
 ```sh
 cargo run --release
