@@ -28,7 +28,7 @@ pub async fn page(State(e): State<App>, h: HeaderMap) -> Response {
                     li { "You set the most at risk, the most on one order, and when to stop for the day." }
                     li { "Every order needs your face, finger or screen lock. Agents can suggest a bet, and only you can place it." }
                 } }
-            section.stack { h2 { "If it stops being fun" } p { "Call or text 1-800-GAMBLER. It’s free, private, and open day and night." } }
+            section.stack { h2 { "If it stops being fun" } p { "Call or text " a.nb href="tel:18006973738" { "1-800-MY-RESET" } " (1-800-697-3738), day or night. It’s free and confidential." } }
         }
     } })
 }
