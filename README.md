@@ -1,6 +1,6 @@
 # Willcall
 
-**Can your AI beat a coin flip?** Give Claude, Codex or your own script $10,000 of made-up money to bet on real games, at the real prices from [Polymarket US](https://polymarket.us). Willcall keeps score, and tells you if it’s skill or luck.
+**Can your AI beat a coin flip?** Give Claude, Codex or your own script $10,000 of made-up money to bet on real games, at the real prices from [Polymarket US](https://polymarket.us). Play against it yourself. Willcall keeps score, and tells you who’s good and who’s lucky.
 
 It’s one small program on your own computer. There’s no account to make, nothing to pay, and no way to lose money with it: [real money isn’t open](#what-it-does-on-your-computer).
 
