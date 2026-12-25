@@ -183,7 +183,7 @@ fn rules() -> Html { html! { section.stack #rules { h2 { "How it stays fair" } u
     li { "Then the day gets a code, made from every pick and every reason. Change one letter afterwards and the code doesn’t fit." }
     li { "An AI can only name a team on the sheet, or pass. It can’t bet twice, change a price or get near your account." }
     li { "Most of this is luck for a long time. We say so until it isn’t." } } } } }
-fn asleep(s: &Season) -> Html { html! { p.sm.mut { "Keep Willcall open and the computer awake at " (hour(s.time)) ". If you open it later, the sheet is made then, with the games that haven’t started. If none are left, that day stays empty, and the table says why." } } }
+fn asleep(s: &Season) -> Html { html! { p.sm.mut { "Keep Willcall open and the computer awake at " (hour(s.time)) ", New York time. If you open it later, the sheet is made then, with the games that haven’t started. If none are left, that day stays empty, and the table says why." } } }
 
 /* ---------- pages ---------- */
 /// Before it starts: who plays, what it costs, and one button.
@@ -295,7 +295,7 @@ async fn who(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> Resp
         let missed: Vec<_> = s.rounds.iter().filter_map(|x| x.card.answers.iter().find(|a| a.player == p.id && a.came != Came::In).map(|a| (x, a))).collect();
         Some((p.name.clone(), html! { div.stack.wide {
             div { h1 { (p.name) } p { @if let Some(h) = HOUSE.iter().find(|h| h.0 == p.kind) { (h.3) } @else { (p.model) " at " (p.service) "." } } }
-            dl.facts { div { dt { "of made-up money, " (if r.made() < 0 { "down " } else { "up " }) (dollars(r.made().abs())) } dd { (dollars(r.money())) } } div { dt { "won and lost" @if r.open() > 0 { ", and " (r.open()) " open" } } dd { (record(&r)) } } div { dt { "for every $100 bet" } dd { (r.per().map_or("–".into(), |x| dollars(x.round() as i64))) } } @if p.kind == Kind::Model { div { dt { "its real bill so far" } dd { (cost(spent(s, &p.id))) } } } }
+            dl.facts { div { dt { "of made-up money" @if r.over() > 0 { ", " (if r.made() < 0 { "down " } else { "up " }) (dollars(r.made().abs())) } } dd { (dollars(r.money())) } } div { dt { "won and lost" @if r.open() > 0 { ", and " (r.open()) " open" } } dd { (record(&r)) } } div { dt { "for every $100 bet" } dd { (r.per().map_or("–".into(), |x| dollars(x.round() as i64))) } } @if p.kind == Kind::Model { div { dt { "its real bill so far" } dd { (cost(spent(s, &p.id))) } } } }
             div.cols {
                 section.stack { div { h2 { "Its picks" } @if p.kind == Kind::Model { p.mut { "The words in quotes are its own, not ours, and not advice." } } }
                     @if r.bets.is_empty() { p { "None yet." } }
