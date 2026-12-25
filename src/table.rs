@@ -27,7 +27,7 @@ fn hour(min: u32) -> String { format!("{}:{:02} {}", (min / 60 + 11) % 12 + 1, m
 /// What the table says right now. It never calls anyone good.
 fn headline(s: &Season) -> String {
     let t: Vec<Row> = s.table().into_iter().filter(|r| r.who.left.is_none()).collect();
-    let ([a, b, ..], true) = (t.as_slice(), s.finished() > 0) else { return if s.rounds.is_empty() { if s.missed.is_empty() { "Today’s sheet is on its way" } else { "The first sheet is still to come" } } else { "The first picks are in" }.into() };
+    let ([a, b, ..], true) = (t.as_slice(), s.finished() > 0) else { return match s.rounds.as_slice() { [] if s.missed.is_empty() => "Today’s sheet is on its way", [] => "The first sheet is still to come", [r] if r.seal.is_empty() => "The first picks are coming in", _ => "The first picks are in" }.into() };
     let (who, lead, ais) = (called(a.who), a.money() - b.money(), t.iter().filter(|r| r.who.kind == Kind::Model).count());
     if s.ended.is_some() && s.rounds.iter().all(|r| r.results.len() == r.card.games.len()) { return if a.made() <= 0 { "Nobody made money this season".into() } else if lead == 0 { "The season ended in a tie".into() } else { format!("{who} won the season") } }
     if lead == 0 { return if t.iter().all(|r| r.money() == a.money()) { "All square".into() } else { format!("{who} and {} are tied", mid(b.who)) } }
@@ -399,6 +399,12 @@ mod tests {
     fn the_headline_says_what_the_table_says() {
         let mut s = season();
         assert_eq!(headline(&s), "The first picks are in");
+        // While someone is still thinking, they aren't.
+        let later = s.rounds.pop().unwrap();
+        let seal = std::mem::take(&mut s.rounds[0].seal);
+        assert_eq!(headline(&s), "The first picks are coming in");
+        s.rounds[0].seal = seal;
+        s.rounds.push(later);
         // The Hornets win at 41¢: the model has them, and the favorite and the home team don't.
         s.rounds[0].results = vec![Result_ { game: 1, pays: 100, at: 7 }];
         s.players.retain(|p| p.kind != Kind::Coin);
