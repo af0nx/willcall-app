@@ -28,7 +28,8 @@ async function draw() {
   c.strokeStyle = '#d9c3cb'; c.lineWidth = 2; c.setLineDash([2, 8]); c.lineCap = 'round'; c.beginPath(); c.moveTo(818, top + 14); c.lineTo(818, end - 14); c.stroke(); c.setLineDash([]);
   const size = Math.min(34, step * 0.62), start = top + (tall - step * n) / 2;
   d.rows.forEach((r, i) => {
-    const y = start + step * (i + 0.5) + size * 0.34; c.textAlign = 'left'; c.fillStyle = i ? soft : '#a06f00'; line(c, String(i + 1), 96, y, 50, 800, size * 1.15, 'Display'); c.fillStyle = ink; line(c, r.name, 156, y, 480, i ? 550 : 700, size, 'Text');
+    // Before a game is over nobody has a place, and the names move up to the edge.
+    const y = start + step * (i + 0.5) + size * 0.34, first = r.place === '1', x = r.place ? 156 : 96; c.textAlign = 'left'; c.fillStyle = first ? '#a06f00' : soft; line(c, r.place, 96, y, 50, 800, size * 1.15, 'Display'); c.fillStyle = ink; line(c, r.name, x, y, 636 - x, first ? 700 : 550, size, 'Text');
     c.textAlign = 'right'; c.fillStyle = soft; line(c, r.record, 786, y, 130, 450, size * 0.8, 'Text'); c.fillStyle = ink; line(c, r.money, 974, y, 140, 800, size * 1.15, 'Display'); c.fillStyle = r.up > 0 ? '#0a7547' : r.up < 0 ? '#b8330f' : soft; line(c, r.gain, 1110, y, 126, 650, size * 0.8, 'Text');
   });
   c.textAlign = 'left'; c.fillStyle = '#fff'; line(c, d.luck, 60, H - 48, 850, 550, 21, 'Text'); c.fillStyle = pink; line(c, d.code ? `${d.foot}. ${d.code}` : d.foot, 60, H - 20, 850, 450, 18, 'Text');
