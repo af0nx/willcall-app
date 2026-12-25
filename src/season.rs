@@ -279,13 +279,13 @@ async fn one(e: &App, day: &str, id: &str, line: &Line, sheet: &str, until: i64)
     let (said, bill) = question(e, line, sheet, until).await;
     let _ = e.league.change(|d| { d.enter(day, id, now(), said, bill); Ok(()) });
 }
-/// The question itself. Only a service that was too busy to do anything is asked a second time.
+/// The question itself. Only a service that said no before it did anything is asked a second time.
 async fn question(e: &App, l: &Line, sheet: &str, until: i64) -> (Result<String, String>, Bill) {
     let key = if l.keyed { match brains::key(&l.service, &l.at()).await { Ok(Some(k)) => Some(k), Ok(None) => return (Err(format!("There’s no key for {} on this computer.", brains::mid(l.who()))), Bill::Nothing), Err(_) => return (Err("This computer’s password store didn’t open.".into()), Bill::Nothing) } } else { None };
     for last in [false, true] {
         let Ok(left) = u64::try_from(until - now()) else { break };
         let (r, bill) = brains::ask(l, key.as_ref(), sheet, Duration::from_millis(left)).await;
-        if r == Err(Fault::Busy) && bill == Bill::Nothing && !last { tokio::time::sleep(e.m.secs(20.0)).await; continue }
+        if matches!(r, Err(Fault::Busy | Fault::Nobody)) && bill == Bill::Nothing && !last { tokio::time::sleep(e.m.secs(20.0)).await; continue }
         return (r.map_err(|f| f.says(l.who())), bill)
     }
     (Err(Fault::Late.says("")), Bill::Nothing)

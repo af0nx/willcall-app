@@ -111,10 +111,10 @@ impl Line {
 /* ---------- asking ---------- */
 /// Why there's no answer, in our words. What the service wrote stays out of it, because some repeat part of the key.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Fault { Key, Funds, /* full, or too many questions. It didn't do anything */ Busy, /* it doesn't have that model */ Gone, Late, Away, /* it ran out of room */ Cut, Refused, Odd(u16) }
+pub enum Fault { Key, Funds, /* full, or too many questions. It didn't do anything */ Busy, /* OpenRouter found nobody who sells it at this price. It didn't do anything either */ Nobody, /* it doesn't have that model */ Gone, Late, Away, /* it ran out of room */ Cut, Refused, Odd(u16) }
 impl Fault {
     pub fn says(self, who: &str) -> String { match self {
-        Fault::Key => format!("{who} didn’t take the key."), Fault::Funds => format!("The account at {} is out of money.", mid(who)), Fault::Busy => format!("{who} was too busy."), Fault::Gone => format!("{who} doesn’t have this model, or not for this key."), Fault::Late => "It didn’t answer in time.".into(),
+        Fault::Key => format!("{who} didn’t take the key."), Fault::Funds => format!("The account at {} is out of money.", mid(who)), Fault::Busy => format!("{who} was too busy."), Fault::Nobody => format!("Nobody at {who} offered this model at its price."), Fault::Gone => format!("{who} doesn’t have this model, or not for this key."), Fault::Late => "It didn’t answer in time.".into(),
         Fault::Away => format!("We couldn’t reach {}.", mid(who)), Fault::Cut => "It ran out of room before it finished.".into(), Fault::Refused => "It didn’t want to play.".into(), Fault::Odd(200) => format!("{who} answered something we can’t read."), Fault::Odd(s) => format!("{who} answered with an error, number {s}."),
     } }
 }
@@ -162,8 +162,8 @@ fn body(l: &Line, sheet: &str) -> Value {
     b[if l.service == "openai" { "max_completion_tokens" } else { "max_tokens" }] = json!(ROOM);
     if l.json { b["response_format"] = json!({ "type": "json_schema", "json_schema": { "name": "picks", "strict": true, "schema": league::shape() } }) }
     match l.service.as_str() {
-        // It refuses the question itself when nobody sells at this price anymore.
-        "openrouter" => { b["provider"] = json!({ "max_price": { "prompt": l.price.0, "completion": l.price.1 }, "require_parameters": true }); if l.brief { b["reasoning"] = json!({ "effort": "low" }) } }
+        // It refuses the question itself when nobody sells at this price anymore. A hair more, or the way they round could turn down the price itself.
+        "openrouter" => { let top = |p: f64| (p * 1_000_001.0).ceil() / 1e6; b["provider"] = json!({ "max_price": { "prompt": top(l.price.0), "completion": top(l.price.1) }, "require_parameters": true }); if l.brief { b["reasoning"] = json!({ "effort": "low" }) } }
         "openai" => b["store"] = json!(false),
         _ => {}
     }
@@ -181,7 +181,8 @@ fn hear(l: &Line, status: u16, v: &Value) -> (Result<String, Fault>, Bill) {
     };
     let said = n("cost").filter(|_| l.service == "openrouter");
     let bill = match (said, tokens) { _ if l.free() && said.is_none_or(|c| c == 0.0) => Bill::Nothing, (Some(c), _) => Bill::Cost(c), (_, Some((i, o))) => Bill::Cost(l.each + (i * l.price.0 + o * l.price.1) / 1e6), _ => Bill::Unsaid };
-    if let Some(f) = fault(status) { return (Err(f), match f { Fault::Key | Fault::Funds | Fault::Busy | Fault::Gone | Fault::Odd(400..=499) => Bill::Nothing, _ => bill }) }
+    // OpenRouter's own meaning of 503 is that no provider fits.
+    if let Some(f) = if status == 503 && l.service == "openrouter" { Some(Fault::Nobody) } else { fault(status) } { return (Err(f), match f { Fault::Key | Fault::Funds | Fault::Busy | Fault::Nobody | Fault::Gone | Fault::Odd(400..=499) => Bill::Nothing, _ => bill }) }
     let c = &v["choices"][0];
     // An error can come inside an answer that says all is well.
     if let Some(s) = [&v["error"]["code"], &c["error"]["code"]].iter().find_map(|x| x.as_u64()) { return (Err(fault(s as u16).unwrap_or(Fault::Odd(200))), bill) }
@@ -225,7 +226,13 @@ mod tests {
     #[test]
     fn every_service_gets_its_question_its_own_way() {
         let b = body(&line("openrouter", (4.0, 20.0)), "SHEET");
-        assert_eq!((b["provider"]["max_price"].clone(), b["reasoning"]["effort"].clone(), b["max_tokens"].clone()), (json!({ "prompt": 4.0, "completion": 20.0 }), json!("low"), json!(ROOM)));
+        assert_eq!((b["provider"]["max_price"].clone(), b["reasoning"]["effort"].clone(), b["max_tokens"].clone()), (json!({ "prompt": 4.000004, "completion": 20.00002 }), json!("low"), json!(ROOM)));
+        // Whichever way they compare it with their own price, that price fits. Free stays free.
+        for c in 0..=20_000 {
+            let each: f64 = format!("{:.12}", c as f64 / 1e8).parse().unwrap();
+            let top = body(&line("openrouter", (each * 1e6, 0.0)), "")["provider"]["max_price"]["prompt"].as_f64().unwrap();
+            assert!(each * 1e6 <= top && each <= top / 1e6 && top <= each * 1e6 * 1.001 && (c > 0 || top == 0.0), "{each} {top}");
+        }
         let b = body(&line("anthropic", (4.0, 20.0)), "SHEET");
         assert!(b["output_config"]["format"]["schema"].is_object() && b["system"] == league::ASK && b["messages"][0]["content"] == "SHEET" && b.get("temperature").is_none());
         let b = body(&line("openai", (1.0, 5.0)), "SHEET");
@@ -256,11 +263,12 @@ mod tests {
     fn what_goes_wrong_is_said_in_our_words() {
         let l = line("openrouter", (4.0, 20.0));
         let secret = json!({ "error": { "message": "Incorrect API key provided: sk-abc", "code": 401 } });
-        for (s, f, b) in [(401, Fault::Key, Bill::Nothing), (402, Fault::Funds, Bill::Nothing), (404, Fault::Gone, Bill::Nothing), (429, Fault::Busy, Bill::Nothing), (400, Fault::Odd(400), Bill::Nothing), (500, Fault::Odd(500), Bill::Unsaid), (504, Fault::Late, Bill::Unsaid), (302, Fault::Odd(302), Bill::Unsaid)] {
+        for (s, f, b) in [(401, Fault::Key, Bill::Nothing), (402, Fault::Funds, Bill::Nothing), (404, Fault::Gone, Bill::Nothing), (429, Fault::Busy, Bill::Nothing), (503, Fault::Nobody, Bill::Nothing), (400, Fault::Odd(400), Bill::Nothing), (500, Fault::Odd(500), Bill::Unsaid), (504, Fault::Late, Bill::Unsaid), (302, Fault::Odd(302), Bill::Unsaid)] {
             let (r, bill) = hear(&l, s, &secret);
             assert_eq!((r.clone(), bill), (Err(f), b), "{s}");
             assert!(!r.unwrap_err().says("OpenRouter").contains("sk-"));
         }
+        assert_eq!(hear(&line("openai", (4.0, 20.0)), 503, &secret).0, Err(Fault::Busy));
         assert_eq!((Fault::Away.says(line("other", (0.0, 0.0)).who()), Fault::Key.says("The service")), ("We couldn’t reach the service.".into(), "The service didn’t take the key.".into()));
         assert_eq!(hear(&l, 200, &secret), (Err(Fault::Key), Bill::Unsaid));
         assert_eq!(hear(&l, 200, &json!({ "choices": [{ "message": { "content": "" }, "finish_reason": "length" }], "usage": { "cost": 0.16 } })), (Err(Fault::Cut), Bill::Cost(0.16)));
