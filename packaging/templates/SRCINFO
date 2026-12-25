@@ -1,0 +1,20 @@
+pkgbase = @aur@
+	pkgdesc = Practice bets at real prices, for you and your agents
+	pkgver = @version@
+	pkgrel = 1
+	url = @github@
+	arch = x86_64
+	license = LicenseRef-PolyForm-Shield-1.0.0
+	depends = glibc
+	depends = gcc-libs
+	optdepends = chromium: open it in a window of its own
+	provides = @id@
+	conflicts = @id@
+	options = !strip
+	options = !debug
+	source = @id@-@version@.tar.gz::@github@/releases/download/v@version@/@linux@
+	source = @id@.desktop
+	sha256sums = @linux.sha256@
+	sha256sums = @menu.sha256@
+
+pkgname = @aur@

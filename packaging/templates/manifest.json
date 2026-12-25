@@ -1,0 +1,31 @@
+{
+  "manifest_version": "0.3",
+  "name": "@id@",
+  "display_name": "@title@",
+  "version": "@version@",
+  "description": "Real prices on tonight’s games and everything else on Polymarket US, and $10,000 of made-up money to bet with.",
+  "long_description": "Ask Claude about tonight’s games, let it bet with practice money, and see on a scoreboard if it’s any good or just lucky.\n\nThe prices are real and the money is made up. Nothing here can place a real bet.\n\n@title@ runs on your computer. It asks Polymarket US for its public prices, and talks to nobody else unless you set that up. The first question opens it, and it stays open after Claude closes, so waiting orders are still watched. Ask Claude to open @title@ to see your page, and press Quit @title@ there to close it.\n\nTry: “What’s on tonight? Give me one bet you like and why.”",
+  "author": { "name": "@title@", "url": "@github@" },
+  "repository": { "type": "git", "url": "@github@.git" },
+  "homepage": "@github@",
+  "documentation": "@github@#readme",
+  "support": "@github@/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/linux/@id@",
+    "mcp_config": {
+      "command": "${__dirname}/server/linux/@id@",
+      "args": ["mcp", "--start"],
+      "env": {},
+      "platform_overrides": {
+        "darwin": { "command": "${__dirname}/server/mac/@id@" },
+        "win32": { "command": "${__dirname}/server/windows/@id@.exe" }
+      }
+    }
+  },
+  "tools": [],
+  "keywords": ["prediction markets", "sports", "polymarket", "practice", "odds"],
+  "license": "PolyForm Shield 1.0.0",
+  "compatibility": { "platforms": ["darwin", "win32", "linux"] }
+}

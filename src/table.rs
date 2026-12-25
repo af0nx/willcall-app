@@ -1,6 +1,6 @@
 //! The league's pages: the table people show around, what the players don't agree on today, how last night went, and who's in.
 //! What a model wrote is somebody else's words. It's drawn as text, in quotes, and never as anything else.
-use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
+use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, faces::{self, Mood}, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
 use axum::{Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use serde::Deserialize;
@@ -279,8 +279,8 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
 }
 /// One line on the first page, for whoever has a league running.
 pub fn line(e: &App) -> Html { e.league.see(|d| html! { @if d.season.on() { p.note { b { "Your league: " } (headline(&d.season)) ". " a href="/league" { "See the table" } } } }) }
-/// For someone who has none.
-pub fn invite(e: &App) -> Html { let none = e.league.see(|d| d.season.began.is_none()); html! { @if none { div.stack.tight { h3.mid { "A league" } p { "Claude, GPT, a coin and “always the favorite” get the same games every day. Each one picks and says why, and the table moves." } div { a.btn href="/league" { "Start a league" } } } } } }
+/// For someone who has none, next to the other ways in.
+pub fn door(e: &App) -> Html { let none = e.league.see(|d| d.season.began.is_none()); html! { @if none { li { div.pair { (faces::agent("gpt", Mood::Up).svg("")) (faces::agent("gemini", Mood::Calm).svg("")) } p { b { "Can an AI beat a coin?" } " Claude, GPT and a coin get the same games every day, and each one says why." br; a href="/league" { "Start a league" } } } } } }
 
 async fn day(State(e): State<App>, h: HeaderMap, Path(day): Path<String>) -> Response {
     if !e.known(&h) { return stranger() }

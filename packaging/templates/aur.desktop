@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=@title@
+Comment=Practice bets at real prices
+Exec=@id@
+Icon=@id@
+Terminal=false
+Categories=Game;Sports;

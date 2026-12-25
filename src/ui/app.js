@@ -1,4 +1,5 @@
 // The app draws every page. This file sends buttons and forms, asks for the passkey, and keeps the page fresh.
+import { soft } from '/ui/night.js';
 const $ = (s, a = document) => a.querySelector(s), $$ = (s, a = document) => [...a.querySelectorAll(s)];
 function say(text, bad, stay) { const p = document.createElement('p'); p.textContent = text; if (bad) { p.className = 'bad'; p.setAttribute('role', 'alert'); } p.onclick = () => p.remove(); $('#say').append(p); if (!stay) setTimeout(() => p.remove(), Math.max(5000, text.length * 75)); return p; }
 
@@ -40,7 +41,7 @@ async function act(el, go) {
   if (el.busy) return; const b = el.matches('form') ? $('[type=submit]', el) : el;
   if (el.dataset.ask && !(await sure(el.dataset.ask, b))) return;
   el.busy = true; b.setAttribute('aria-busy', 'true');
-  try { const j = await go(); if (j.say) say(j.say); if (j.go) { location.href = j.go; return; } if (el.matches('form')) { el.used = false; if ('clear' in el.dataset) el.reset(); } if (el.dataset.do !== '/api/quit') await fresh(true); else { closed = true; over(); } } catch (e) { say(e.message, true); if (el.dataset.do?.startsWith('/api/yes/')) fresh(true); } finally { el.busy = false; b.removeAttribute('aria-busy'); }
+  try { const j = await go(), yes = el.dataset.do?.startsWith('/api/yes/'); if (j.say && !yes) say(j.say); if (j.go) { location.href = j.go; return; } if (el.matches('form')) { el.used = false; if ('clear' in el.dataset) el.reset(); } if (el.dataset.do !== '/api/quit') { await fresh(true); /* the ticket on the page says the same, so then it's only said out loud */ if (yes && j.say) say(j.say).classList.toggle('sr', !!$('main .tk')); } else { closed = true; over(); } } catch (e) { say(e.message, true); if (el.dataset.do?.startsWith('/api/yes/')) fresh(true); } finally { el.busy = false; b.removeAttribute('aria-busy'); }
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -59,21 +60,20 @@ document.addEventListener('pointermove', (e) => {
 /* ---------- keeping the page fresh ---------- */
 let last = Date.now(), closed = false, lost = null;
 /** The same button or link on the new page, so the keyboard stays where it was. */
-function spot(el, main) { if (!el || !main.contains(el)) return null; const l = $$('a, button, summary', main).filter((x) => same(x, el)); return [el, l.indexOf(el)]; }
+function spot(el, main) { if (!el || !main.contains(el)) return null; const l = $$('a, button, summary', main).filter((x) => same(x, el)); return [el.cloneNode(), l.indexOf(el)]; }
 const same = (a, b) => a.tagName === b.tagName && a.dataset.do === b.dataset.do && a.dataset.body === b.dataset.body && a.getAttribute('href') === b.getAttribute('href');
 async function fresh(now) {
-  const main = $('#main'), filling = $$('form', main).some((f) => f.used || f.contains(document.activeElement));
-  if (!now && (filling || $('dialog[open]') || $('[aria-busy]', main) || $('details[open]', main))) return;
+  const main = $('#main'); if (!now && ($('dialog[open]') || $('[aria-busy]', main))) return;
   try {
-    const r = await fetch(location.href, { signal: AbortSignal.timeout(10000) }), m = $('main', new DOMParser().parseFromString(await r.text(), 'text/html')); last = Date.now();
+    const r = await fetch(location.href, { signal: AbortSignal.timeout(10000) }), d = new DOMParser().parseFromString(await r.text(), 'text/html'), m = $('main', d); last = Date.now();
     if (lost) { lost.remove(); lost = null; main.classList.remove('stale'); }
-    if (m && m.innerHTML !== main.innerHTML) { const f = spot(document.activeElement, main); main.replaceWith(m); if (f) $$('a, button, summary', m).filter((x) => same(x, f[0]))[f[1]]?.focus(); }
+    if (m && m.innerHTML !== main.innerHTML) { const f = spot(document.activeElement, main); soft(main, m, now); name = d.title; if (!$('#told')?.key) document.title = name; if (f && !(main.contains(document.activeElement) && same(document.activeElement, f[0]))) $$('a, button, summary', main).filter((x) => same(x, f[0]))[f[1]]?.focus(); }
   } catch { last = Date.now(); if (!lost) { main.classList.add('stale'); lost = say('Willcall isn’t answering, so this page is old. If you closed it, open it again.', true, true); } }
 }
 setInterval(() => { const s = +$('#main').dataset.live; if (s && !closed && !document.hidden && Date.now() - last > s * 1000) { last = Date.now(); fresh(); } }, 500);
 
 /* ---------- “Tell me when” ---------- */
-const name = document.title;
+let name = document.title;
 /** At the top of the page, in its title, and once from the browser itself if they allowed it. */
 async function told() {
   const box = $('#told'); if (!box || closed) return; let l; try { const r = await fetch('/told', { signal: AbortSignal.timeout(8000) }); if (!r.ok) return; l = await r.json(); } catch { return; }

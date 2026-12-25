@@ -244,14 +244,14 @@ fn when(during: bool) -> Html { html! { label { "When you bought it" select data
 /// On a market's page: two fields and a button for each side.
 pub fn here(e: &App, ev: &Event, l: &Line, book: impl Fn(bool) -> Option<View>, now: i64) -> Html {
     let have: Vec<Entry> = e.notes.see().into_iter().filter(|x| x.to.slug == l.slug).collect();
-    html! { section.tint.stack #mine { div { h2 { "Bought this yourself on Polymarket?" } p { "Write it down in your " a href="/notebook" { "notebook" } ", and Willcall follows it to the end. It’s only a note: nothing here buys, sells or reaches Polymarket." } }
+    html! { details.fold #mine open[!have.is_empty()] { summary { "Bought this yourself on Polymarket?" } div.stack { p { "Write it down in your " a href="/notebook" { "notebook" } ", and Willcall follows it to the end. It’s only a note: nothing here buys, sells or reaches Polymarket." }
         @if !have.is_empty() { ul { @for x in &have { li.sm { "In your notebook: " (count(x.shares)) " shares of " (x.to.pick) " at " (cents(x.price)) @if x.end.is_some() { ", " (ended(x).replace("the customer", "you")) } "." } } } }
         div.side-by { @for long in [true, false] { @let to = Target::new(ev, l, long); form.stack data-do="/api/notebook" data-clear data-body=(json!({ "cat": ev.cat, "event": ev.id, "slug": l.slug, "long": long })) { h3 { (to.pick) }
             div.each { (many()) (cost(book(long).and_then(|v| v.sell.first().map(|x| x.0)), "Price of a share, before the fee")) }
             div.each { (way("How you bought it", false)) @if begun(ev, now) { (when(!ev.over())) } }
             div { button.btn type="submit" { "Write it down" span.sr { ": " (to.pick) } } } } } }
         p.sm.mut { "Dollars are everything you paid, with the fee in it. For shares, Willcall adds Polymarket’s fee by itself." }
-    } }
+    } } }
 }
 /// Everything that can be said about one bet later.
 fn forms(x: &Entry, now: Option<f64>) -> Html {
@@ -311,12 +311,12 @@ async fn page(State(e): St, h: HeaderMap, Query(q): Query<Look>) -> Response {
     over.sort_by_key(|x| -x.1.end);
     let (made, said) = (past.iter().map(|p| p.tale.made()).sum::<f64>(), l.iter().filter(|x| x.end.is_some_and(|e| e.told)).count());
     shell("Your notebook", "notebook", if l.iter().any(|x| x.end.is_none()) { 5 } else { 0 }, html! { div.stack.wide {
-        div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket’s site or app. Willcall only knows what’s written here: it can’t see your account there, and nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
+        div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket. " (crate::place::NAME) " can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
         @if !l.is_empty() { dl.facts { div { dt { "won or lost, on what’s finished" } dd { (gain(made)) } } div { dt { "bets finished" } dd { (past.len()) } } div { dt { "paid in fees" } dd { (money(l.iter().map(|x| x.fee + x.sales.iter().map(|s| s.fee).sum::<f64>()).sum::<f64>())) } } div { dt { "paid for open bets" } dd { (money(open.iter().map(|x| x.cost).sum::<f64>())) } } } }
         @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, &past, &v, &b)) } }
         div.cols {
             div.stack.wide {
-                section.stack { div { h2 { "Write a bet down" } p { "Find the game or question, then say how much and at what price." } }
+                section.stack { h2 { "Write a bet down" }
                     form.row method="get" action="/notebook" { label.grow { span.sr { "Find it" } input type="search" name="q" value=(q.q) placeholder="Team, city or topic"; } button.btn.go { "Find it" } }
                     @match &found { None => {}, Some(None) => p.note { (welcome::SLOW) }, Some(Some(f)) if f.is_empty() => p { "Nothing listed matches “" (q.q) "”. If it’s over, write it by hand." },
                         Some(Some(f)) => ul.list { @for ev in f { li.stack.tight { div.split { b { (ev.title) } @if ev.sport() { span.sm.mut.nb { (if ev.over() { "Over".into() } else if begun(ev, now) { "Playing now".into() } else { time::when(ev.start, now) }) } } } div.row { @for x in ev.lines.iter().take(4) { a href={ "/market/" (ev.cat) "/" (ev.id) "/" (x.slug) "#mine" } { (if ev.game || x.name.is_empty() { "Write it down" } else { &x.name }) } } } } } } }

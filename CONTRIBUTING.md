@@ -21,10 +21,6 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/players.rs` | Agents with a practice account of their own. Each one is an office with its own folder and secret |
 | `src/results.rs` | What became of every bet, and how much of it luck explains. No network and no clock |
 | `src/scores.rs` | The scoreboard, the results pages and the CSV |
-| `src/league.rs` | The rules of the AI league, its seals and its file. No network and no clock. See [docs/LEAGUE.md](docs/LEAGUE.md) |
-| `src/brains.rs` | The AI services a league can ask, and what a question can cost |
-| `src/season.rs` | Runs the league: when, who is asked, and what’s on disk before that |
-| `src/table.rs`, `src/ui/league.js` | The league’s pages, and the picture people post |
 | `src/start.rs` | The price when a game started, and if someone keeps buying better than that. No network and no clock |
 | `src/notebook.rs` | Real bets people made themselves and wrote down. It can’t send anything |
 | `src/alerts.rs` | “Tell me when”: watches the lists of prices |
@@ -32,16 +28,39 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 | `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
+| `src/own.rs` | The two tools only your own agent gets: the scoreboard, and opening the page |
+| `src/wake.rs` | Opens Willcall when an agent asks something and it’s closed |
+| `src/newer.rs` | “Look for a new version”, only when someone presses it |
 | `src/pages.rs`, `src/ui/` | The pages. No framework and no build step |
-| `src/welcome.rs` | What someone sees first: the next games, how last night ended, and what’s wrong when something is |
+| `src/tonight.rs` | The first page: what’s riding, the score, what it takes, and the next games. It never waits for the exchange |
+| `src/morning.rs` | Coming back: how the night ended, in three lines, with one thing worth knowing. It never says to bet more, and a test reads it for that |
+| `src/faces.rs` | Faces for teams, agents and you, drawn by us. Nobody’s logo |
+| `src/week.rs`, `src/ui/picture.js` | A picture of your week or your agents, drawn in your browser |
+| `src/how.rs` | “How it works” |
+| `src/welcome.rs` | What’s wrong with this computer or the connection, in words |
+| `tests/nights.mjs` | The nights of someone who practices. `rehearsal.mjs` runs them, and `browser.mjs` runs the part that needs eyes |
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
 | `tests/pretend_minds.mjs` | Made-up AI services that do the same: late, confused, greedy, or eager to cheat |
+| `install.sh`, `install.ps1` | The one line that installs it |
+| `packaging/` | The file for Claude Desktop, the plugin, Homebrew, Scoop, winget and the AUR. [How each is made](packaging/README.md) |
 
 ## Before you send a change
 
     cargo test
-    cargo build --features rehearsal --target-dir target/rehearsal && node tests/rehearsal.mjs && node tests/attack.mjs
+    cargo build --features rehearsal --target-dir target/rehearsal
+    node tests/rehearsal.mjs                          # the whole app against a made-up exchange
+    node tests/attack.mjs                             # people and programs with bad intentions
+
+These run by themselves on Mac, Windows and Linux when you send it, with a few more:
+
+    CHROME=/path/to/chrome node tests/browser.mjs     # the pages, in a real browser with a made-up passkey
+    cargo build && node tests/lab.mjs                 # the lab, with makers that are broken on purpose
+    node tests/closed.mjs                             # the normal app: no key, no order, and it only talks to the public prices
+    node tests/packages.mjs target/debug/willcall     # everything in packaging says the same as the program
+    node tests/install.mjs target/debug/willcall      # the one line that installs it, with a made-up GitHub
+
+A build with `rehearsal` can only talk to your own computer. A normal build has Polymarket’s address inside, and no setting changes it.
 
 `node tests/rehearsal.mjs practice,makers` runs only those stories.
 
@@ -56,12 +75,17 @@ You need [Rust](https://rustup.rs) and [Node](https://nodejs.org) 22 or newer. T
 
 Your change stays yours. By sending it, you say you wrote it, or may share it, and you let Willcall use it, change it and give it out under any terms, including in things we sell. Everyone else gets it under [the same license](LICENSE.md) as the rest.
 
-## Good things to work on
+## Good first tasks
 
-- Makers. Better ones, and new ideas for [`examples`](examples). `willcall try-maker` says how yours does, and [docs/MAKERS.md](docs/MAKERS.md#share-yours) how to send it.
-- Polymarket’s live stream. It needs a key, so today’s public prices are copies up to 30 seconds old. Real money shouldn’t open without it.
-- Sending notifications when an order fills.
-- Trying it on a Mac and on Windows. It’s been used on Linux so far.
-- `src/states.rs`, when a rule changes. Link to where it says so.
+Small ones, and none needs you to know the rest of the code. Say in [an issue](https://github.com/af0nx/willcall-app/issues/new/choose) that you’re on it, so two people don’t do the same.
+
+1. **Try it on a Mac or on Windows, and tell us what you saw.** It’s been used on Linux so far. Where did you stop, and what did you expect? No code needed.
+2. **A maker for [`examples`](examples).** Twenty lines of Python can do. `willcall try-maker` says how yours does, and [docs/MAKERS.md](docs/MAKERS.md#share-yours) how to send it.
+3. **A download for Linux on ARM,** for a Raspberry Pi or a small server. GitHub has machines for it: one more line in `package`, in [`build.yml`](.github/workflows/build.yml), and one in `install.sh`.
+4. **`willcall` in more places.** The files for [Homebrew, Scoop, winget and the AUR](packaging/README.md) are here. Try one on your system and fix what’s wrong with it.
+5. **A rule that changed.** [`src/states.rs`](src/states.rs) says where new bets aren’t allowed. Link to where it says so.
+6. **An example agent for a local model,** next to [`agent.py`](examples/agent.py): the same tools, with the model asked in between.
+
+Bigger ones, worth a talk first, are in [what’s next](docs/ROADMAP.md).
 
 A security problem goes to the address in [SECURITY.md](SECURITY.md), not to a public issue.

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/af0nx/willcall-app/security/advisories/new
+    about: Only we see it. Please don’t put it in a public issue.
+  - name: What’s next, and good first tasks
+    url: https://github.com/af0nx/willcall-app/blob/main/CONTRIBUTING.md#good-first-tasks
+    about: Things we’d love help with.

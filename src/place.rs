@@ -16,6 +16,7 @@ pub const PORT: u16 = 8947;
 mod here {
     pub fn trade() -> String { "https://api.polymarket.us".into() }
     pub fn public() -> String { "https://gateway.polymarket.us".into() }
+    pub fn releases() -> String { concat!(env!("CARGO_PKG_REPOSITORY"), "/releases").into() }
     pub fn pace() -> f64 { 1.0 }
     pub fn port() -> u16 { super::PORT }
 }
@@ -26,6 +27,7 @@ mod here {
     fn local(k: &str) -> String { let v = var(k); assert!(v.starts_with("http://127.0.0.1:"), "{k} has to be on this computer"); v }
     pub fn trade() -> String { local("EXCHANGE") }
     pub fn public() -> String { local("EXCHANGE") }
+    pub fn releases() -> String { local("EXCHANGE") + "/releases" }
     pub fn pace() -> f64 { var("PACE").parse().expect("PACE is a number") }
     pub fn port() -> u16 { var("PORT").parse().expect("PORT is a number") }
 }

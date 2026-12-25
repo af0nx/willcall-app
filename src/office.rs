@@ -141,6 +141,8 @@ impl Office {
     /// Same, and someone is looking, so keep it fresh.
     pub fn watch(&self) -> Real { self.eyes.store(time::now(), Relaxed); self.see() }
     pub fn deal(&self, t: &str) -> Option<Deal> { lock(&self.deals).get(t).cloned() }
+    /// An order's place in the line: shares before it now, and when it got there.
+    pub fn queue(&self, o: &Order) -> Option<(f64, f64)> { self.practice.as_ref()?.ahead(&o.part.as_ref()?.id) }
 
     /* ---------- the way in ---------- */
     pub fn ticket(&self) -> String { let (t, now) = (secret(), time::now()); let mut l = lock(&self.tickets); l.retain(|_, x| x.0 > now); l.insert(t.clone(), (now + 120_000, None)); t }
@@ -595,7 +597,7 @@ async fn quit(State(e): St, _: Press) -> Out { e.bye.notify_one(); say("Willcall
 pub fn routes() -> Router<App> {
     let r = Router::new().route("/api/stop", post(stop)).route("/api/leave/{id}", post(leave)).route("/api/dismiss/{id}", post(dismiss)).route("/api/agent", post(new_agent)).route("/api/quit", post(quit)).route("/api/maker", post(maker))
         .route("/api/limits", post(limits)).route("/api/on", post(on)).route("/api/order", post(order)).route("/api/sell", post(sell)).route("/api/idea/{id}", post(idea)).route("/api/yes/{token}", post(yes));
-    if place::practice() { return r.route("/api/practice/reset", post(again)).route("/api/seen", post(crate::welcome::got_it)).merge(crate::players::routes()).merge(crate::notebook::routes()).merge(crate::alerts::routes()).merge(crate::season::routes()) }
+    if place::practice() { return r.route("/api/practice/reset", post(again)).route("/api/seen", post(crate::morning::got_it)).merge(crate::players::routes()).merge(crate::notebook::routes()).merge(crate::alerts::routes()).merge(crate::season::routes()) }
     // Without these, no key can even be given to us.
     r.route("/api/connect", post(connect)).route("/api/disconnect", post(disconnect)).route("/api/state", post(state)).route("/api/passkey/new", post(new_passkey)).route("/api/passkey/add", post(add_passkey))
 }

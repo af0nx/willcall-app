@@ -15,7 +15,7 @@ const BLINK: f64 = 60.0;
 struct Spot {
     id: String, send: Send, state: Where, filled: f64, usd: f64, fee: f64,
     /* others waiting at a better price, and before us at ours */ better: f64, level: f64, /* for sale at our price or less, already counted */ took: f64, /* shares ever traded there, and when we last looked */ traded: f64, at: i64,
-    /* when it got in line, and if we've seen the line since */ #[serde(default)] since: i64, #[serde(default)] seen: bool,
+    /* when it got in line, and if we've seen the line since */ #[serde(default)] since: i64, #[serde(default)] seen: bool, /* how many were before us when it got there */ #[serde(default)] first: f64,
 }
 impl Spot {
     fn left(&self) -> f64 { (self.send.shares - self.filled).max(0.0) }
@@ -46,7 +46,7 @@ impl Till {
         self.n += 1;
         let at = |f: &dyn Fn(f64) -> bool| View::sum(&v.buy, f);
         let state = match self.refuse(s, rate, v) { Some(w) => Where::Refused(w.into()), None => Where::Waiting };
-        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, since: c.now, seen: !c.past(v.at, 1.5), state };
+        let o = Spot { id: format!("p{}", self.n), send: s.clone(), filled: 0.0, usd: 0.0, fee: 0.0, better: at(&|p| p > s.price + EPS), level: at(&|p| (p - s.price).abs() < EPS), took: 0.0, traded: v.traded, at: c.now, since: c.now, seen: !c.past(v.at, 1.5), first: at(&|p| p > s.price - EPS), state };
         self.spots.insert(0, o);
         if self.spots[0].waits() && s.life == Life::Now {
             // Take what's there, from the best price on, and drop the rest.
@@ -90,7 +90,7 @@ impl Till {
         if !v.open || (!o.seen && v.at <= o.since) { return }
         let p = o.send.price;
         let (moved, watched) = (if o.seen { (v.traded - o.traded).max(0.0) } else { 0.0 }, !c.past(o.at, BLINK));
-        if !o.seen { (o.seen, o.better, o.level) = (true, View::sum(&v.buy, |x| x > p + EPS), View::sum(&v.buy, |x| (x - p).abs() < EPS)) }
+        if !o.seen { (o.seen, o.better, o.level) = (true, View::sum(&v.buy, |x| x > p + EPS), View::sum(&v.buy, |x| (x - p).abs() < EPS)); o.first = o.better + o.level }
         let mut n = 0.0;
         if moved > EPS && let Some(last) = v.last {
             // Someone sold for less than we offer. They would have sold to us first.
@@ -122,7 +122,8 @@ impl Till {
     }
     pub fn whole(&self) -> Whole {
         let tied = self.tied();
-        Whole { cash: whole(self.cash - tied).max(0.0), tied, held: self.held.iter().map(|h| Own { of: h.clone(), free: h.shares }).collect() }
+        // Rounded like every other amount, so what a bet made and what's left add up to the cent. The hundredth `refuse` forgives covers it.
+        Whole { cash: ((self.cash - tied) * 100.0).round().max(0.0) / 100.0, tied, held: self.held.iter().map(|h| Own { of: h.clone(), free: h.shares }).collect() }
     }
 }
 
@@ -151,6 +152,8 @@ impl Practice {
     }
     pub fn find(&self, s: &Send) -> Option<Seen> { lock(&self.till).spots.iter().find(|o| o.send.key == s.key).map(Spot::says) }
     pub fn cancel(&self, id: &str) -> Said<()> { self.change(|t| t.cancel(id)) }
+    /// Shares that go before this order, now and when it got in line.
+    pub fn ahead(&self, id: &str) -> Option<(f64, f64)> { lock(&self.till).spots.iter().find(|o| o.id == id && o.waits()).map(|o| (o.better + o.level, o.first.max(o.better + o.level))) }
     pub async fn whole(&self) -> Said<Whole> {
         let l: Vec<String> = lock(&self.till).held.iter().map(|h| h.slug.clone()).collect();
         // All at once, so an account with bets everywhere doesn't stand still while they come one by one.
@@ -168,6 +171,7 @@ impl Practice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::orders::money;
     fn at(s: f64) -> Clock { Clock { now: 1_798_045_200_000 + (s * 1000.0) as i64, pace: 1.0 } }
     fn send(key: &str, buy: bool, shares: f64, price: f64, wait: bool) -> Send { Send { key: key.into(), slug: "m".into(), long: true, buy, shares, price, life: if wait { Life::Until(at(3600.0).now) } else { Life::Now }, human: true } }
     /// 500 wait at 39¢ and 900 at 38¢. 300 are for sale at 40¢ and 1,000 at 41¢.
@@ -194,6 +198,19 @@ mod tests {
         t.settle("m", 1.0);
         lost.settle("m", 0.0);
         assert!(near(t.cash, cash + 100.0) && near(lost.cash, cash) && t.held.is_empty() && lost.held.is_empty());
+    }
+    #[test]
+    fn what_a_bet_made_and_what_is_left_add_up() {
+        // 46.83 shares at 40¢: $18.732, and a fee of $0.78. If they win, $27.318 more. That's $27.32 on the ticket, so it's $10,027.32 in the account.
+        let (mut t, s) = (Till::new(), Send { shares: 46.83, ..send("a", true, 1.0, 0.40, false) });
+        let o = t.put(&s, 0.0695, &view(), at(0.0));
+        let cost = o.usd + o.fee;
+        let left = t.whole().cash;
+        assert_eq!((money(cost), money(left)), ("$19.51".into(), "$9,980.49".into()));
+        // All of it can be spent, down to the cent on the page.
+        assert!(t.refuse(&Send { shares: left / 0.39, ..send("b", true, 1.0, 0.39, true) }, 0.0695, &view()).is_none());
+        t.settle("m", 1.0);
+        assert_eq!((money(o.filled - cost), money(t.whole().cash)), ("$27.32".into(), "$10,027.32".into()));
     }
     #[test]
     fn what_it_refuses() {
