@@ -36,13 +36,17 @@ jobs:
       - name: Real money is closed in the app people get
         if: ${{ !cancelled() }}
         run: cargo build --locked && node tests/closed.mjs
+      - name: The packages, and the script that installs it on this system
+        if: ${{ !cancelled() }}
+        run: node tests/packages.mjs target/debug/willcall && node tests/install.mjs target/debug/willcall && if [ "$RUNNER_OS" = Windows ]; then SHELL_PS=pwsh node tests/install.mjs target/debug/willcall; fi
       - name: The lab, and every maker in examples
         if: ${{ !cancelled() }}
         run: node tests/lab.mjs && BIN=target/debug/willcall node examples/table.mjs --games 60
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    strategy: { matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
+    # The oldest Ubuntu GitHub has: a program built on a newer one doesn't open on older systems. It goes away on April 17, 2027, and fails on some days before. Then it's ubuntu-24.04.
+    strategy: { matrix: { os: [ubuntu-22.04, macos-latest, windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults: { run: { shell: bash } }
@@ -54,9 +58,12 @@ jobs:
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
       - run: node licenses/collect.mjs > licenses/LIBRARIES.txt && rm licenses/collect.mjs
       - name: Links in the README also work outside GitHub
-        run: node -e 'const fs = require("fs"), at = `https://github.com/${process.env.GITHUB_REPOSITORY}/blob/${process.env.GITHUB_REF_NAME}/`; fs.writeFileSync("README.md", fs.readFileSync("README.md", "utf8").replace(/\]\((?!https?:|#)([^)]+)\)/g, (_, to) => `](${at}${to})`))'
+        run: node packaging/links.mjs README.md
       - if: runner.os == 'Linux'
-        run: cargo build --release --locked && cp -r licenses LICENSE.md README.md target/release/ && tar -C target/release -czf out/willcall-linux-x86_64.tar.gz willcall licenses LICENSE.md README.md
+        run: cargo build --release --locked && cp packaging/icon.png target/release/willcall.png && cp -r licenses LICENSE.md README.md target/release/ && tar -C target/release -czf out/willcall-linux-x86_64.tar.gz willcall willcall.png licenses LICENSE.md README.md
+      - name: It needs nothing but what every Linux has
+        if: runner.os == 'Linux'
+        run: ldd target/release/willcall && ! ldd target/release/willcall | grep -vE 'linux-vdso|ld-linux|lib(c|m|gcc_s)\.so'
       - if: runner.os == 'Windows'
         run: cargo build --release --locked && mkdir Willcall && cp -r target/release/willcall.exe licenses LICENSE.md README.md Willcall/ && 7z a out/willcall-windows-x86_64.zip Willcall
       - if: runner.os == 'macOS'
@@ -66,9 +73,9 @@ jobs:
           for t in x86_64 aarch64; do cargo build --release --locked --target $t-apple-darwin; done
           app=Willcall.app/Contents; mkdir -p $app/MacOS $app/Resources
           lipo -create -output $app/MacOS/willcall target/{x86_64,aarch64}-apple-darwin/release/willcall
-          cp mac/open $app/MacOS/open; cp -r licenses LICENSE.md $app/Resources/
-          sed "s/VERSION/${GITHUB_REF_NAME#v}/" mac/Info.plist > $app/Info.plist
-          sips -z 256 256 src/ui/icon-192.png --out icon.png && sips -s format icns icon.png --out $app/Resources/icon.icns
+          cp packaging/mac/open $app/MacOS/open; cp -r licenses LICENSE.md $app/Resources/
+          sed "s/VERSION/${GITHUB_REF_NAME#v}/" packaging/mac/Info.plist > $app/Info.plist
+          sips -z 256 256 packaging/icon.png --out icon.png && sips -s format icns icon.png --out $app/Resources/icon.icns
           # Signed only for itself. A Mac warns about it until there's an Apple certificate.
           codesign --force -s - $app/MacOS/willcall && codesign --force -s - Willcall.app
           ditto -c -k --keepParent Willcall.app out/willcall-mac.zip
@@ -83,8 +90,43 @@ jobs:
           node tests/opens.mjs "$p" "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'willcall-${{ runner.os }}', path: out/ }
-  release:
+  # Nothing here can publish. It makes the file for Claude Desktop from the three programs above, and the package files with this version's checksums.
+  bundle:
     needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: out, pattern: 'willcall-*', merge-multiple: true }
+      - run: |
+          mkdir linux mac windows bundle notes
+          tar -xzf out/willcall-linux-x86_64.tar.gz -C linux; unzip -q out/willcall-mac.zip -d mac; unzip -q out/willcall-windows-x86_64.zip -d windows
+          node packaging/bundle.mjs "${GITHUB_REF_NAME#v}" linux/willcall mac/Willcall.app/Contents/MacOS/willcall windows/Willcall/willcall.exe linux/licenses bundle/willcall.mcpb
+          node packaging/notes.mjs "${GITHUB_REF_NAME#v}" > notes/notes.md
+          cp bundle/willcall.mcpb out/; (cd out && sha256sum *) > SHA256SUMS.txt; node packaging/fill.mjs "${GITHUB_REF_NAME#v}" SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: willcall-bundle, path: bundle/ }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: notes, path: notes/ }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: packages, path: packaging/, include-hidden-files: true }
+  open-bundle:
+    needs: bundle
+    strategy: { matrix: { os: [ubuntu-22.04, macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: willcall-bundle, path: bundle }
+      - name: Open it the way Claude Desktop does
+        run: node tests/bundle.mjs bundle/willcall.mcpb "${GITHUB_REF_NAME#v}"
+  release:
+    needs: open-bundle
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job that can publish or sign. No code of ours or of a library runs here, so a bad library can't sign something else.
@@ -92,9 +134,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out, pattern: 'willcall-*', merge-multiple: true }
-      - name: These three files and nothing else
-        run: test "$(ls -A out | sort | tr '\n' ' ')" = "willcall-linux-x86_64.tar.gz willcall-mac.zip willcall-windows-x86_64.zip "
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: notes, path: notes }
+      - name: These four files and nothing else
+        run: test "$(ls -A out | LC_ALL=C sort | tr '\n' ' ')" = "willcall-linux-x86_64.tar.gz willcall-mac.zip willcall-windows-x86_64.zip willcall.mcpb "
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: { subject-path: 'out/*' }
-      - run: cd out && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * --draft --title "Willcall ${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY"
+      - run: cd out && sha256sum * > SHA256SUMS.txt && gh release create "$GITHUB_REF_NAME" * --draft --title "Willcall ${GITHUB_REF_NAME#v}" --notes-file ../notes/notes.md --repo "$GITHUB_REPOSITORY"
         env: { GH_TOKEN: '${{ github.token }}' }
