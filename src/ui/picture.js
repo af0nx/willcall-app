@@ -30,7 +30,7 @@ export function draw(c, p) {
   const W = 1080, H = 1350, x = 54, w = W - 2 * x, top = 158, h = H - top - 92, in_ = x + 56, wide = w - 112, n = p.rows.length, each = Math.min(128, (p.big ? 450 : 660) / Math.max(n, 1)), tear = top + h - 92 - n * each - 40;
   c.fillStyle = VELVET; c.fillRect(0, 0, W, H); c.fillStyle = '#430b1e'; for (let i = 0; i <= W; i += 45) { c.beginPath(); c.arc(i, 0, 22.5, 0, Math.PI); c.fill(); }
   c.save(); c.translate(x + 2, 62); c.scale(1.35, 1.35); c.fillStyle = GOLD; c.fill(new Path2D('M4 5H44V24L34.5 44L24 26L13.5 44L4 24Z')); c.fillStyle = VELVET; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(9.5 + i * 7.25, 13, 1.9, 0, 7); c.fill(); } c.restore();
-  say(c, 'Willcall', x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right');
+  say(c, p.app, x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right');
   paper(c, x, top, w, h, tear); say(c, p.head, in_, top + 76, `650 32px ${TEXT}`, MUT); say(c, p.when, W - in_, top + 76, `450 30px ${TEXT}`, MUT, 'right');
   const y = wrap(c, p.line, in_, top + 112, wide, p.big ? 78 : 104, p.big ? 3 : 4); if (p.big) {
     // Over the stamp when there's room, and next to it when the rows leave little.
@@ -42,7 +42,7 @@ export function draw(c, p) {
 export async function start(canvas) {
   const p = JSON.parse(canvas.dataset.picture), file = () => new Promise((r) => canvas.toBlob(r, 'image/png')), $ = (s) => document.querySelector(s), told = (t, bad) => { const l = $('#say'), x = document.createElement('p'); x.textContent = t; if (bad) x.className = 'bad'; l.append(x); setTimeout(() => x.remove(), 5000); };
   await Promise.all([`800 80px Display`, `850 80px Display`, `450 30px Text`, `650 30px Text`].map((f) => document.fonts.load(f))).catch(() => {}); draw(canvas.getContext('2d'), p); canvas.dataset.ready = 'yes';
-  $('[data-picture-save]').onclick = async () => { const a = document.createElement('a'), u = URL.createObjectURL(await file()); a.href = u; a.download = `willcall-${p.name}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); told('Saved with your downloads.'); };
+  $('[data-picture-save]').onclick = async () => { const a = document.createElement('a'), u = URL.createObjectURL(await file()); a.href = u; a.download = `${p.app} ${p.name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); told('Saved with your downloads.'); };
   // Safari wants the promise itself, and not the picture a moment later.
   $('[data-picture-copy]').onclick = () => Promise.resolve().then(() => navigator.clipboard.write([new ClipboardItem({ 'image/png': file() })])).then(() => told('Copied. Paste it where you like.'), () => told('This browser can’t copy pictures. Save it instead.', true));
 }

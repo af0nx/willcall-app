@@ -1,6 +1,6 @@
 //! Something to show a friend: a picture of the week, or of the agents. This file says what's in it, and `ui/picture.js` draws it on this computer.
 //! Every picture says that the money is made up, and calls luck luck. Nobody sees it until the person posts it themselves.
-use crate::{faces, market::lock, office::App, orders::{Real, cents, money}, pages::{shell, stranger}, practice::START, results::{ENOUGH, Past}, time, tonight::{idle, portrait}};
+use crate::{faces, market::lock, office::App, orders::{Real, cents, money}, pages::{shell, stranger}, place::NAME, practice::START, results::{ENOUGH, Past}, time, tonight::{idle, portrait}};
 use axum::{extract::{Query, State}, http::HeaderMap, response::Response};
 use maud::html;
 use serde::Deserialize;
@@ -37,7 +37,7 @@ fn one(a: &Real, now: i64) -> Option<Value> {
     top.sort_by(|a, b| b.tale.made().abs().total_cmp(&a.tale.made().abs()));
     top.truncate(5);
     top.sort_by_key(|p| p.end);
-    Some(json!({ "name": "my-week", "head": "My week", "when": format!("{} to {}", time::date(now - WEEK + 86_400_000), time::date(now)), "line": week_line(made, won, l.len()), "big": signed(made), "up": made >= 0.0, "stamp": if made > 0.0 { "Could be luck" } else { "Made-up money" }, "me": portrait("you", a).json(),
+    Some(json!({ "app": NAME, "name": "my-week", "head": "My week", "when": format!("{} to {}", time::date(now - WEEK + 86_400_000), time::date(now)), "line": week_line(made, won, l.len()), "big": signed(made), "up": made >= 0.0, "stamp": if made > 0.0 { "Could be luck" } else { "Made-up money" }, "me": portrait("you", a).json(),
         "rows": top.iter().map(|p| { let (word, up) = say(p); json!({ "face": faces::pick(&p.cat, &p.pick).json(), "a": p.pick, "b": format!("{word}, bought at {}", cents((p.tale.spent / p.tale.shares.max(0.01) * 100.0).round() / 100.0)), "c": signed(p.tale.made()), "up": up }) }).collect::<Vec<_>>(),
         "foot": format!("{} bet{}, {won} won. {} in fees.", l.len(), if l.len() == 1 { "" } else { "s" }, money(fees)) }))
 }
@@ -48,7 +48,7 @@ fn all(a: &Real, others: &[(String, String, Real)]) -> Option<Value> {
     l.sort_by(|x, y| worth(y.2).total_cmp(&worth(x.2)));
     let most = l.iter().map(|x| x.2.history.n).max().unwrap_or(0);
     let line = crew_line(&l.iter().map(|x| (x.1.to_string(), worth(x.2), x.2.history.n)).collect::<Vec<_>>());
-    Some(json!({ "name": "me-and-my-agents", "head": "Me and my agents", "when": "$10,000 each to start", "line": line, "big": "", "up": true, "stamp": if most < ENOUGH { "Could be luck" } else { "Made-up money" }, "me": portrait("you", a).json(),
+    Some(json!({ "app": NAME, "name": "me-and-my-agents", "head": "Me and my agents", "when": "$10,000 each to start", "line": line, "big": "", "up": true, "stamp": if most < ENOUGH { "Could be luck" } else { "Made-up money" }, "me": portrait("you", a).json(),
         "rows": l.iter().take(7).enumerate().map(|(i, (id, name, x))| json!({ "face": portrait(id, x).json(), "a": format!("{}. {name}", i + 1), "b": format!("{} finished bet{}", x.history.n, if x.history.n == 1 { "" } else { "s" }), "c": money(worth(x)), "up": worth(x) >= START })).collect::<Vec<_>>(),
         "foot": if most < ENOUGH { format!("It takes {ENOUGH} finished games before this says anything.") } else { "The same real prices for everyone.".into() } }))
 }
@@ -69,7 +69,7 @@ pub async fn page(State(e): State<App>, h: HeaderMap, Query(q): Query<Which>) ->
             @let text = |k: &str| p[k].as_str().unwrap_or("").to_string();
             div.show { canvas #picture width="1080" height="1350" data-picture=(p) role="img" aria-label=(format!("{} {} {}", text("line"), text("big"), text("foot"))) {}
                 div.stack { p.mid { "“" (text("line")) "”" }
-                    div.row { button.btn.go type="button" data-picture-save { "Save the picture" } button.btn type="button" data-picture-copy { "Copy it" } button.btn type="button" data-copy=(format!("{} (Practice money at real prices, on Willcall.)", text("line"))) { "Copy the words" } }
+                    div.row { button.btn.go type="button" data-picture-save { "Save the picture" } button.btn type="button" data-picture-copy { "Copy it" } button.btn type="button" data-copy=(format!("{} (Practice money at real prices, on {NAME}.)", text("line"))) { "Copy the words" } }
                     p.sm.mut { "It says on it that the money is made up." } } }
         } @else { div.blank.big { p { (if agents { "Here’s where you and your agents go, once one of you has finished a bet." } else { "No bet ended this week, so there’s nothing to show yet." }) } } }
     } })

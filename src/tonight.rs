@@ -1,6 +1,6 @@
 //! The first page of someone practicing: what's riding tonight and how it's going, what it takes, and the next games.
 //! Nothing here waits for the exchange. Scores come with the lists the app asks for anyway, so they cost no request of their own.
-use crate::{faces::{self, Face, Mood, bare}, market::{CATS, Event, Line, Team, lock}, morning, office::App, orders::{Bet, How, Limits, Order, Real, Target, cents, count, money}, pages::{gain, limits, order, shell, stamp}, practice::START, time, welcome};
+use crate::{faces::{self, Face, Mood, bare}, market::{CATS, Event, Line, Team, lock}, morning, office::App, orders::{Bet, How, Limits, Order, Real, Target, cents, count, money}, pages::{gain, limits, order, shell, stamp}, place::NAME, practice::START, time, welcome};
 use axum::response::Response;
 use maud::{Html, html};
 use serde_json::json;
@@ -131,7 +131,7 @@ pub fn printed(o: &Order, g: Option<&Event>, now: i64) -> Html {
     html! { article.tk.print data-once={ "print " (o.id) } {
             div.tk-in { div.tk-top { span.when { (if to.game { begins(&to.cat, to.start, now) } else { "Open".into() }) } } (teams(to, g, &stand(to, g, now))) p.sm { (o.note) } }
             (stub(o.got.shares, o.got.usd + o.got.fee, html! {})) }
-        p { "Put it somewhere safe. " (if to.game { "When the game is over" } else { "When it’s decided" }) ", how it ended is the first thing you see here. You can close Willcall until then." } }
+        p { "Put it somewhere safe. " (if to.game { "When the game is over" } else { "When it’s decided" }) ", how it ended is the first thing you see here. You can close " (NAME) " until then." } }
 }
 
 /* ---------- the next games ---------- */

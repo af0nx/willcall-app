@@ -266,7 +266,7 @@ pub async fn confirm(State(e): State<App>, h: HeaderMap, Path(t): Path<String>) 
     if a.practice && o.buy && o.end.is_some() && o.got.shares > 0.0 { return small("It’s yours", 0, html! { (tonight::printed(o, e.m.game(&o.to.event).as_ref(), now)) div.row { a.btn.go href="/" { "Back to tonight" } a.btn href="/markets" { "Markets" } } }) }
     if o.end.is_some() { return small(if o.got.shares <= 0.0 { if o.buy { "Nothing was bought" } else { "Nothing was sold" } } else if o.buy { "It’s yours" } else { "Sold" }, 0, html! { p { (o.note) }
         div.row { (home) a.btn href="/markets" { "Markets" } } }) }
-    small(if o.checking() { "Waiting for an answer" } else if o.waits() { "You’re in line" } else { "One moment" }, 2, html! { @if a.practice { (tonight::waiting(o, e.queue(o), now)) } @else { (order(o, now)) } @if a.practice && o.waits() { p.sm.mut { "Your place only counts while Willcall runs. You can close this window, but don’t press Quit." } } div.row { (home) } })
+    small(if o.checking() { "Waiting for an answer" } else if o.waits() { "You’re in line" } else { "One moment" }, 2, html! { @if a.practice { (tonight::waiting(o, e.queue(o), now)) } @else { (order(o, now)) } @if a.practice && o.waits() { p.sm.mut { "Your place only counts while " (NAME) " runs. You can close this window, but don’t press Quit." } } div.row { (home) } })
 }
 /// Exactly what would be sent, and the most it can cost.
 /// `costs`: what it costs right now, or what buyers offer when it's a sale.

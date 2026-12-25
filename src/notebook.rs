@@ -311,7 +311,7 @@ async fn page(State(e): St, h: HeaderMap, Query(q): Query<Look>) -> Response {
     over.sort_by_key(|x| -x.1.end);
     let (made, said) = (past.iter().map(|p| p.tale.made()).sum::<f64>(), l.iter().filter(|x| x.end.is_some_and(|e| e.told)).count());
     shell("Your notebook", "notebook", if l.iter().any(|x| x.end.is_none()) { 5 } else { 0 }, html! { div.stack.wide {
-        div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket. Willcall can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
+        div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket. " (crate::place::NAME) " can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
         @if !l.is_empty() { dl.facts { div { dt { "won or lost, on what’s finished" } dd { (gain(made)) } } div { dt { "bets finished" } dd { (past.len()) } } div { dt { "paid in fees" } dd { (money(l.iter().map(|x| x.fee + x.sales.iter().map(|s| s.fee).sum::<f64>()).sum::<f64>())) } } div { dt { "paid for open bets" } dd { (money(open.iter().map(|x| x.cost).sum::<f64>())) } } } }
         @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, &past, &v, &b)) } }
         div.cols {
