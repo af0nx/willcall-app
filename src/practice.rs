@@ -122,7 +122,8 @@ impl Till {
     }
     pub fn whole(&self) -> Whole {
         let tied = self.tied();
-        Whole { cash: whole(self.cash - tied).max(0.0), tied, held: self.held.iter().map(|h| Own { of: h.clone(), free: h.shares }).collect() }
+        // Rounded like every other amount, so what a bet made and what's left add up to the cent. The hundredth `refuse` forgives covers it.
+        Whole { cash: ((self.cash - tied) * 100.0).round().max(0.0) / 100.0, tied, held: self.held.iter().map(|h| Own { of: h.clone(), free: h.shares }).collect() }
     }
 }
 
@@ -170,6 +171,7 @@ impl Practice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::orders::money;
     fn at(s: f64) -> Clock { Clock { now: 1_798_045_200_000 + (s * 1000.0) as i64, pace: 1.0 } }
     fn send(key: &str, buy: bool, shares: f64, price: f64, wait: bool) -> Send { Send { key: key.into(), slug: "m".into(), long: true, buy, shares, price, life: if wait { Life::Until(at(3600.0).now) } else { Life::Now }, human: true } }
     /// 500 wait at 39¢ and 900 at 38¢. 300 are for sale at 40¢ and 1,000 at 41¢.
@@ -196,6 +198,19 @@ mod tests {
         t.settle("m", 1.0);
         lost.settle("m", 0.0);
         assert!(near(t.cash, cash + 100.0) && near(lost.cash, cash) && t.held.is_empty() && lost.held.is_empty());
+    }
+    #[test]
+    fn what_a_bet_made_and_what_is_left_add_up() {
+        // 46.83 shares at 40¢: $18.732, and a fee of $0.78. If they win, $27.318 more. That's $27.32 on the ticket, so it's $10,027.32 in the account.
+        let (mut t, s) = (Till::new(), Send { shares: 46.83, ..send("a", true, 1.0, 0.40, false) });
+        let o = t.put(&s, 0.0695, &view(), at(0.0));
+        let cost = o.usd + o.fee;
+        let left = t.whole().cash;
+        assert_eq!((money(cost), money(left)), ("$19.51".into(), "$9,980.49".into()));
+        // All of it can be spent, down to the cent on the page.
+        assert!(t.refuse(&Send { shares: left / 0.39, ..send("b", true, 1.0, 0.39, true) }, 0.0695, &view()).is_none());
+        t.settle("m", 1.0);
+        assert_eq!((money(o.filled - cost), money(t.whole().cash)), ("$27.32".into(), "$10,027.32".into()));
     }
     #[test]
     fn what_it_refuses() {
