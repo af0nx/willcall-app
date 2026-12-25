@@ -1,0 +1,59 @@
+// The install scripts, run the way people run them, against a made-up GitHub on this computer and in a home of their own: what they put where, and everything they refuse.
+// Usage: node tests/install.mjs path/to/willcall        On Windows it also changes your own Path, and puts it back.
+import { spawn, spawnSync } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { pack } from '../packaging/zip.mjs';
+const bin = path.resolve(process.argv[2]), sys = process.platform, win = sys === 'win32', mac = sys === 'darwin', root = fs.mkdtempSync(path.join(os.tmpdir(), 'willcall-install-')), repo = 'af0nx/willcall-app', V = spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.trim().split(' ')[1]; let ok = 0, bad = 0;
+const is = (w, c, x) => { c ? ok++ : bad++; if (!c || process.env.ALL) console.log(`${c ? 'ok  ' : 'FAIL'} ${w}${c ? '' : ' -> ' + (typeof x === 'string' ? x : JSON.stringify(x))?.slice(0, 1500)}`); }, sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+/* the file people download, made the way the release job makes it */
+const name = win ? 'willcall-windows-x86_64.zip' : mac ? 'willcall-mac.zip' : 'willcall-linux-x86_64.tar.gz', d = path.join(root, 'made'); fs.mkdirSync(d);
+function make(program) {
+  const at = path.join(d, 'x'); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); const run = (...a) => { const r = spawnSync(a[0], a.slice(1), { cwd: at, encoding: 'utf8' }); if (r.status) throw Error(a.join(' ') + r.stderr); };
+  if (win) return pack([{ name: 'Willcall/willcall.exe', data: fs.readFileSync(program), run: true }, { name: 'Willcall/LICENSE.md', data: fs.readFileSync('LICENSE.md') }]);
+  if (mac) { const c = path.join(at, 'Willcall.app/Contents/MacOS'); fs.mkdirSync(c, { recursive: true }); fs.copyFileSync(program, path.join(c, 'willcall')); fs.copyFileSync('packaging/mac/open', path.join(c, 'open')); fs.writeFileSync(path.join(c, '../Info.plist'), fs.readFileSync('packaging/mac/Info.plist', 'utf8').replaceAll('VERSION', V)); run('codesign', '--force', '-s', '-', c + '/willcall'); run('codesign', '--force', '-s', '-', 'Willcall.app'); run('ditto', '-c', '-k', '--keepParent', 'Willcall.app', '../out'); }
+  else { fs.copyFileSync(program, path.join(at, 'willcall')); fs.chmodSync(path.join(at, 'willcall'), 0o755); fs.copyFileSync('packaging/icon.png', path.join(at, 'willcall.png')); fs.copyFileSync('LICENSE.md', path.join(at, 'LICENSE.md')); run('tar', '-czf', '../out', 'willcall', 'willcall.png', 'LICENSE.md'); }
+  return fs.readFileSync(path.join(d, 'out'));
+}
+const good = make(bin);
+
+/* GitHub */
+const G = {}, calm = () => Object.assign(G, { file: good, sums: null, to: (b) => `${b}/releases/tag/v${V}`, built: [200, '{\n  "attestations": [\n    {\n      "bundle": {}\n    }\n  ]\n}'], asked: [] }); calm();
+const srv = http.createServer((q, r) => { G.asked.push(q.url); const base = `http://127.0.0.1:${srv.address().port}/${repo}`, say = (s, b = '', h = {}) => { r.writeHead(s, h); r.end(b); }; const u = q.url;
+  if (u === '/install.sh' || u === '/install.ps1') return say(200, fs.readFileSync('.' + u), { 'content-type': 'text/plain; charset=utf-8' });
+  if (u === `/${repo}/releases/latest`) { const to = G.to(base); return to ? say(302, '', { location: to }) : say(500); }
+  if (u === `/${repo}/releases/download/v${V}/${name}`) return say(200, G.file); if (u === `/${repo}/releases/download/v${V}/SHA256SUMS.txt`) return say(200, G.sums ?? `${sha(Buffer.from('other'))}  other.zip\n${sha(good)}  ${name}\n`);
+  if (u.startsWith(`/repos/${repo}/attestations/sha256:`)) return u.endsWith(sha(G.file)) ? say(G.built[0], G.built[1], { 'content-type': 'application/json' }) : say(200, '{"attestations":[]}', { 'content-type': 'application/json' });
+  say(404); });
+await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const site = `http://127.0.0.1:${srv.address().port}`;
+
+/* a home */
+const home = path.join(root, 'a home'), L = path.join(home, 'Local'), R = path.join(home, 'Roaming'), at = win ? path.join(L, 'Programs/Willcall/willcall.exe') : mac ? path.join(home, 'Applications/Willcall.app/Contents/MacOS/willcall') : path.join(home, '.local/lib/willcall/willcall'), menu = win ? path.join(R, 'Microsoft/Windows/Start Menu/Programs/Willcall.lnk') : path.join(home, '.local/share/applications/willcall.desktop'), data = win ? path.join(L, 'Willcall') : mac ? path.join(home, 'Library/Application Support/Willcall') : path.join(home, '.local/share/willcall');
+for (const x of [data, R]) fs.mkdirSync(x, { recursive: true }); fs.writeFileSync(path.join(data, 'practice.json'), 'theirs');
+const keep = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'PATHEXT', 'COMSPEC', 'PROCESSOR_ARCHITECTURE', 'PSModulePath', 'TMPDIR', 'USERNAME', 'USERPROFILE', 'windir'], env = { ...Object.fromEntries(keep.filter((k) => process.env[k]).map((k) => [k, process.env[k]])), HOME: home, LOCALAPPDATA: L, APPDATA: R, TEMP: root, TMP: root, WILLCALL_TEST_SITE: site };
+const go = (cmd, args, input, e = env) => new Promise((r) => { const p = spawn(cmd, args, { env: e, stdio: ['pipe', 'pipe', 'pipe'] }); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (x) => { o += x; }); p.once('close', (code) => r({ code, o: o.replaceAll('\r', '') })); p.once('error', (x) => r({ code: -1, o: String(x) })); p.stdin.on('error', () => {}); p.stdin.end(input); });
+/** The line from the page, with a word at the end or without. */
+const shell = process.env.SHELL_PS || 'powershell', line = (...a) => win ? go(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', a.length ? `& ([scriptblock]::Create((irm ${site}/install.ps1))) ${a.map((x) => ({ remove: '-Remove', '--no-open': '-NoOpen' }[x] ?? `-Version '${x}'`)).join(' ')}` : `irm ${site}/install.ps1 | iex`]) : go('sh', ['-c', 'curl -fsSL "$0" | sh -s -- "$@"', site + '/install.sh', ...a]);
+const says = () => { const r = spawnSync(at, ['--version'], { encoding: 'utf8' }); return r.stdout?.trim(); }, files = () => fs.readdirSync(home, { recursive: true }).map(String).sort().join('\n'), empty = files(), theirs = () => fs.readFileSync(path.join(data, 'practice.json'), 'utf8') === 'theirs';
+const userPath = () => win ? spawnSync('powershell', ['-NoProfile', '-Command', "(Get-Item HKCU:\\Environment).GetValue('Path','','DoNotExpandEnvironmentNames')"], { encoding: 'utf8' }).stdout.trim() : '', was = userPath();
+try {
+  // Nothing there yet, and everything that has to be refused.
+  let r; const no = async (what, want, change = {}, ...a) => { calm(); Object.assign(G, change); const before = files(); r = await line('--no-open', ...a); is(`${what}: it says so`, want.test(r.o), r); is(`${what}: nothing is installed`, files() === before && theirs(), files()); };
+  await no('no release yet', /no version to download yet/, { to: (b) => b + '/releases' }); await no('GitHub is down', /made no sense|couldn.t reach/, { to: () => null }); await no('it sends us somewhere else', /made no sense/, { to: () => 'http://evil.example/releases/tag/v9.9.9' }); await no('a version with a path in it', /isn.t a version|made no sense/, { to: (b) => `${b}/releases/tag/v1.0.0/../../../x` }); is('and nothing was downloaded', !G.asked.some((x) => x.includes('/download/')), G.asked);
+  await no('a version that doesn’t exist', /couldn.t download/, {}, '9.9.9'); await no('a version that isn’t one', /isn.t a version/, {}, '1.0; echo');
+  await no('half a file', /isn.t the one in the release/, { file: good.subarray(0, good.length >> 1) }); await no('another file', /isn.t the one in the release/, { file: Buffer.concat([good, Buffer.from('x')]) }); await no('a list without our file', /isn.t the one in the release/, { sums: `${sha(good)}  other.zip\n` }); await no('an empty list', /isn.t the one in the release/, { sums: '\n' });
+  { const swapped = Buffer.concat([good, Buffer.from('\0')]); await no('someone changed the file and the list', /didn.t build this file/, { file: swapped, sums: `${sha(swapped)}  ${name}\n`, built: [200, '{"attestations":[]}'] }); } await no('GitHub never heard of it', /didn.t build this file/, { built: [404, '{"message":"Not Found"}'] });
+  // A whole install.
+  calm(); r = await line('--no-open'); is('it installs', says() === `willcall ${V}` && /Checked: GitHub built this file/.test(r.o), r); is('nothing is left behind', !fs.readdirSync(root).some((x) => /^willcall-|^tmp\./.test(x)) && !/\.(new|old)\b/.test(files()), files()); is('it’s in the menu', mac || fs.existsSync(menu)); is('it says where it is', r.o.includes(path.join('a home', '')) || r.o.includes('a home'), r);
+  if (!win) is('typing willcall works', spawnSync(path.join(home, '.local/bin/willcall'), ['--version'], { encoding: 'utf8' }).stdout.trim() === `willcall ${V}`); else is('typing willcall works in a new terminal', userPath().split(';').includes(path.dirname(at)), userPath());
+  if (!win && !mac) { const t = fs.readFileSync(menu, 'utf8'); is('the menu entry opens this one', t.includes(`Exec="${at}"\n`) && fs.existsSync(path.join(home, '.local/share/icons/hicolor/512x512/apps/willcall.png')), t); }
+  // The next version, and one that has to be refused, on top of the one that's there.
+  fs.writeFileSync(path.join(path.dirname(at), 'old-file'), ''); r = await line(); is('again: a new one in the place of the old one', says() === `willcall ${V}` && !fs.existsSync(path.join(path.dirname(at), 'old-file')) && !/Opening it/.test(r.o), r); if (win) is('and Path has it once', userPath().split(';').filter((x) => x === path.dirname(at)).length === 1, userPath());
+  await no('a bad file over a good one', /isn.t the one in the release/, { file: Buffer.concat([good, Buffer.from('x')]) }); is('the old one still works', says() === `willcall ${V}`);
+  calm(); G.built = [503, 'oops']; r = await line('--no-open', 'v' + V); is('GitHub can’t say who built it: it says so and goes on', /couldn.t say right now/.test(r.o) && says() === `willcall ${V}`, r); calm(); G.built = [200, '<html>']; r = await line('--no-open'); is('an answer that isn’t one doesn’t count as a yes', /couldn.t say right now/.test(r.o) && !/Checked/.test(r.o), r);
+  if (!win) { const fake = path.join(d, 'fake'); fs.writeFileSync(fake, '#!/bin/sh\necho willcall 0.0.0\n', { mode: 0o755 }); if (!mac) { const f = make(fake); await no('another program inside', /says it’s “willcall 0\.0\.0”/, { file: f, sums: `${sha(f)}  ${name}\n` }); is('the old one still works', says() === `willcall ${V}`); }
+    // Half a script, cut anywhere, does nothing at all.
+    calm(); const s = fs.readFileSync('install.sh'), end = s.lastIndexOf('main "$@"'), b = files(); for (let i = 1; i <= 40; i++) await go('sh', [], s.subarray(0, Math.floor(end * i / 40))); is('half a script does nothing', files() === b && !G.asked.length, G.asked);
+    calm(); r = await go('sh', ['install.sh', '--no-open'], '', { ...env, WILLCALL_TEST_SITE: 'http://evil.example', PATH: '/nowhere' }); is('no other address is taken from outside', !G.asked.length && !r.o.includes('evil'), r); r = await go('sh', ['install.sh', '--no-open'], '', { ...env, SUDO_USER: 'me' }); is('not with sudo', /without sudo/.test(r.o), r); }
+  // Off again. What's theirs stays.
+  r = await line('remove'); is('it goes away', files() === empty || !/willcall\.exe|lib\/willcall\/|Willcall\.app|willcall\.desktop|bin\/willcall|Willcall\.lnk/.test(files()), files()); is('and leaves their bets', theirs() && r.o.includes('still in'), r); if (win) is('and Path as it was', userPath() === was, [userPath(), was]);
+} catch (x) { is('it ran', false, x.stack); } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
+console.log(`${ok} right, ${bad} wrong`); process.exit(bad ? 1 : 0);

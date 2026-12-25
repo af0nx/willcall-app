@@ -26,6 +26,6 @@
   },
   "tools": [],
   "keywords": ["prediction markets", "sports", "polymarket", "practice", "odds"],
-  "license": "PolyForm-Shield-1.0.0",
+  "license": "PolyForm Shield 1.0.0",
   "compatibility": { "platforms": ["darwin", "win32", "linux"] }
 }

@@ -6,7 +6,7 @@
   "author": { "name": "Willcall", "url": "https://github.com/af0nx/willcall-app" },
   "homepage": "https://github.com/af0nx/willcall-app",
   "repository": "https://github.com/af0nx/willcall-app",
-  "license": "PolyForm-Shield-1.0.0",
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
   "keywords": ["sports", "prediction markets", "polymarket", "practice", "odds"],
   "network": { "hosts": ["gateway.polymarket.us", "github.com"] },
   "mcpServers": "https://github.com/af0nx/willcall-app/releases/download/v0.2.1/willcall.mcpb"
