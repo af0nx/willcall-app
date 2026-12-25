@@ -51,9 +51,9 @@ impl Desk {
         if real > most { self.stopped.insert(id.into(), format!("One answer cost {}, and at its price it couldn’t be more than {}. We don’t ask it again until you say so.", cost(real), cost(most))); }
         real
     }
-    /// Willcall stopped in the middle of a round. Nobody is asked a second time, and what we can't know counts as the most.
+    /// The app stopped in the middle of a round. Nobody is asked a second time, and what we can't know counts as the most.
     fn mend(&mut self, now: i64) {
-        const WHY: &str = "Willcall stopped before this answer was written down.";
+        const WHY: &str = "The app stopped before this answer was written down.";
         for p in self.days.values_mut() {
             for (id, most) in std::mem::take(&mut p.held) {
                 p.spent += most;
@@ -160,7 +160,7 @@ fn ms(e: &App, secs: f64) -> i64 { e.m.secs(secs).as_millis() as i64 }
 impl League {
     pub fn load(&self) -> Result<(), String> {
         let Some(d) = read::<Desk>(FILE)? else { return Ok(()) };
-        if d.v > 1 || d.season.willcall_league > 1 { return Err(format!("{}: {LATER}", place::folder().join(FILE).display())) }
+        if d.v > 1 || d.season.ai_league > 1 { return Err(format!("{}: {LATER}", place::folder().join(FILE).display())) }
         *lock(&self.desk) = d;
         Ok(())
     }
@@ -195,7 +195,7 @@ impl League {
 const SHUT: &str = "This computer’s password store didn’t open. If it’s locked, unlock it and try again.";
 
 pub fn start(e: &App) { let e = e.clone(); tokio::spawn(async move { loop { turn(&e).await; tokio::select! { _ = tokio::time::sleep(e.m.secs(15.0)) => {}, _ = e.league.wake.notified() => {} } } }); }
-/// One look at the clock: what was left undone, how games ended, and today's sheet when it's time. After the computer slept or Willcall was closed, this is what puts everything right.
+/// One look at the clock: what was left undone, how games ended, and today's sheet when it's time. After the computer slept or the app was closed, this is what puts everything right.
 async fn turn(e: &App) {
     let (l, t) = (&e.league, now());
     if l.see(|d| d.season.began.is_none()) { return }

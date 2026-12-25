@@ -33,7 +33,7 @@ async function draw() {
     c.textAlign = 'right'; c.fillStyle = soft; line(c, r.record, 786, y, 130, 450, size * 0.8, 'Text'); c.fillStyle = ink; line(c, r.money, 974, y, 140, 800, size * 1.15, 'Display'); c.fillStyle = r.up > 0 ? '#0a7547' : r.up < 0 ? '#b8330f' : soft; line(c, r.gain, 1110, y, 126, 650, size * 0.8, 'Text');
   });
   c.textAlign = 'left'; c.fillStyle = '#fff'; line(c, d.luck, 60, H - 48, 850, 550, 21, 'Text'); c.fillStyle = pink; line(c, d.code ? `${d.foot}. ${d.code}` : d.foot, 60, H - 20, 850, 450, 18, 'Text');
-  mark(c, 962, H - 70, 46); c.fillStyle = '#fff'; line(c, 'Willcall', 1016, H - 36, 130, 850, 37, 'Display');
+  mark(c, 962, H - 70, 46); c.fillStyle = '#fff'; line(c, d.brand, 1016, H - 36, 130, 850, 37, 'Display');
 }
 const toast = (t, bad) => { const p = document.createElement('p'); p.textContent = t; if (bad) p.className = 'bad'; p.onclick = () => p.remove(); document.querySelector('#say').append(p); setTimeout(() => p.remove(), 6000); };
 const png = (el) => new Promise((ok, no) => el.toBlob((b) => (b ? ok(b) : no(Error('empty'))), 'image/png'));

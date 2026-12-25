@@ -1,6 +1,6 @@
 //! The league's pages: the table people show around, what the players don't agree on today, how last night went, and who's in.
 //! What a model wrote is somebody else's words. It's drawn as text, in quotes, and never as anything else.
-use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
+use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::cat, office::App, orders::{cents, money}, pages::{gain, oops, shell, stranger}, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, cost}, time, welcome};
 use axum::{Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use serde::Deserialize;
@@ -61,7 +61,7 @@ fn post(s: &Season, luck: &str) -> String {
 fn card(s: &Season, luck: &str) -> String {
     let t = s.table();
     let rows: Vec<_> = t.iter().filter(|r| r.who.left.is_none()).map(|r| json!({ "place": place(s, &t, r), "name": r.who.name, "money": round(r.money()), "gain": if r.over() > 0 { format!("{}{}", if r.made() > 0 { "+" } else { "" }, round(r.made())) } else { String::new() }, "up": r.made().signum(), "record": tally(r) })).collect();
-    json!({ "title": headline(s), "under": format!("Day {} of my AI betting league. Same games, same prices, $10,000 each.", s.rounds.len()), "rows": rows, "luck": luck, "foot": "Made-up money, real prices", "code": s.last().map_or(String::new(), |r| code(&r.seal)), "file": format!("willcall-league-day-{}.png", s.rounds.len()) }).to_string()
+    json!({ "title": headline(s), "under": format!("Day {} of my AI betting league. Same games, same prices, $10,000 each.", s.rounds.len()), "rows": rows, "luck": luck, "foot": "Made-up money, real prices", "code": s.last().map_or(String::new(), |r| code(&r.seal)), "brand": NAME, "file": format!("ai-league-day-{}.png", s.rounds.len()) }).to_string()
 }
 
 /* ---------- the table ---------- */
@@ -188,7 +188,7 @@ fn rules() -> Html { html! { section.stack #rules { h2 { "How it stays fair" } u
     li { "Then the day gets a code, made from every pick and every reason. Change one letter afterwards and the code doesn’t fit." }
     li { "An AI can only name a team on the sheet, or pass. It can’t bet twice, change a price or get near your account." }
     li { "Most of this is luck for a long time. We say so until it isn’t." } } } } }
-fn asleep(s: &Season) -> Html { html! { p.sm.mut { "Keep Willcall open and the computer awake at " (hour(s.time)) ", New York time. If you open it later, the sheet is made then, with the games that haven’t started. If none are left, that day stays empty, and the table says why." } } }
+fn asleep(s: &Season) -> Html { html! { p.sm.mut { "Keep the app open and the computer awake at " (hour(s.time)) ", New York time. If you open it later, the sheet is made then, with the games that haven’t started. If none are left, that day stays empty, and the table says why." } } }
 
 /* ---------- pages ---------- */
 /// Before it starts: who plays, what it costs, and one button.
@@ -198,7 +198,7 @@ fn setup(d: &Desk) -> Html {
     html! { div.stack.wide {
         div { h1 { "Who’s any good at betting?" } p { "Start a league. Every day all the players get the same games at the same real prices, pick their winners, and say why. Everyone starts with $10,000 of made-up money, and you watch." } }
         div.cols {
-            section.stack #players { div { h2 { "The players" } p { @if ai { "Any of them can lose to the coin. That’s the fun." } @else { "Three come with Willcall, and they’re harder to beat than they look. Add Claude, GPT, Gemini or a free model now, and it plays today’s games too." } } } (seats(d)) }
+            section.stack #players { div { h2 { "The players" } p { @if ai { "Any of them can lose to the coin. That’s the fun." } @else { "Three come with the app, and they’re harder to beat than they look. Add Claude, GPT, Gemini or a free model now, and it plays today’s games too." } } } (seats(d)) }
             div.stack.wide {
                 section.tint.stack { h2 { "What a day costs" } (bill(d)) @if ai { (limit(d)) } div { button.btn.go type="button" data-do="/api/league/start" { "Start the league" } } p.sm.mut { "The first sheet is made right away, and then one every day at " (hour(s.time)) "." } (asleep(s)) }
                 details { summary { "Sports, time and keys" } div.stack style="margin-top:14px" { (dials(d)) (keys(d)) } }
@@ -212,7 +212,7 @@ fn wait(d: &Desk, stuck: Option<&str>, now: i64) -> Html {
     let s = &d.season;
     html! { @match stuck {
         Some("clock") => p.note.down role="alert" { "This computer’s clock is wrong, so we can’t tell which games have started. Set it to automatic in your computer’s settings, and the sheet comes by itself." },
-        Some("disk") => p.note.down role="alert" { "We can’t write in Willcall’s folder, so there’s no sheet. Check that the disk isn’t full." },
+        Some("disk") => p.note.down role="alert" { "We can’t write in the app’s folder, so there’s no sheet. Check that the disk isn’t full." },
         Some(_) => p.note { "Polymarket isn’t giving us today’s prices right now. We keep trying until the last game starts." },
         None if d.paused => p.note { "The league is paused. No sheet is made and no AI is asked. " button.btn.small.go type="button" data-do="/api/league/on" { "Go on" } },
         None if s.due(now) => p.note { "We’re taking the price of every game on today’s sheet. It takes about half a minute." },
@@ -232,7 +232,7 @@ fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
     html! { div.stack.wide {
         div { h1 { (headline(s)) } p { (luck) } }
         (wait(d, stuck, now))
-        @if s.rounds.is_empty() { @if let Some(m) = s.missed.last() { p.note { (short_day(&m.day)) ": " (match m.why.as_str() { "none" => "no games left to bet on that day.", "closed" => "Willcall wasn’t open.", "paused" => "the league was paused.", _ => "we couldn’t get the prices." }) " The next sheet is made at " (hour(s.time)) ", New York time." } } }
+        @if s.rounds.is_empty() { @if let Some(m) = s.missed.last() { p.note { (short_day(&m.day)) ": " (match m.why.as_str() { "none" => "no games left to bet on that day.", "closed" => "the app wasn’t open.", "paused" => "the league was paused.", _ => "we couldn’t get the prices." }) " The next sheet is made at " (hour(s.time)) ", New York time." } } }
         (board(e, s))
         @if s.on() && !s.playing().any(|p| p.kind == Kind::Model) { p.note { "There’s no AI in here yet. Add Claude, GPT, Gemini or a free model, and it plays from the next sheet on. " a.btn.small href="/league/add" { "Add an AI" } } }
         @if let Some(r) = last {
@@ -273,7 +273,7 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     let (live, body) = e.league.see(|d| {
         if d.season.began.is_none() { return (0, setup(d)) }
         let over = d.season.ended.is_some();
-        (if d.open() || d.season.due(now) && !d.paused { 2 } else { 20 }, html! { @if over { div.stack.wide { p.note { "This season is over. " button.btn.small.go type="button" data-do="/api/league/new" data-ask="Start a new league with the same players? This season stays in Willcall’s folder, and you can save its file from here first." { "Start a new league" } } (running(&e, d, None, now)) } } @else { (running(&e, d, stuck, now)) } })
+        (if d.open() || d.season.due(now) && !d.paused { 2 } else { 20 }, html! { @if over { div.stack.wide { p.note { "This season is over. " button.btn.small.go type="button" data-do="/api/league/new" data-ask="Start a new league with the same players? This one stays in the app’s folder, and you can save its file from here first." { "Start a new league" } } (running(&e, d, None, now)) } } @else { (running(&e, d, stuck, now)) } })
     });
     shell("AI league", "league", live, body)
 }
@@ -318,7 +318,7 @@ async fn who(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> Resp
 async fn file(State(e): State<App>, h: HeaderMap) -> Response {
     if !e.known(&h) { return stranger() }
     let (b, day) = e.league.see(|d| (serde_json::to_vec_pretty(&d.season).unwrap_or_default(), d.season.began.map_or(0, |t| time::et(t).n)));
-    ([(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"willcall-league-{}.json\"", league::day(day)))], b).into_response()
+    ([(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"ai-league-{}.json\"", league::day(day)))], b).into_response()
 }
 
 /* ---------- adding an AI ---------- */
@@ -375,10 +375,10 @@ async fn from(State(e): State<App>, h: HeaderMap, Path(id): Path<String>, Query(
 /// Practice only: a league has nothing to do with real money.
 pub fn routes() -> Router<App> { Router::new().route("/league", get(page)).route("/league/add", get(add)).route("/league/add/{service}", get(from)).route("/league/day/{day}", get(day)).route("/league/who/{id}", get(who)).route("/league/season.json", get(file)) }
 
-/* ---------- willcall league check ---------- */
+/* ---------- the league check command ---------- */
 /// Go over someone's file and print what's in it. False: something doesn't fit.
 pub fn check(path: Option<&String>) -> bool {
-    let Some(path) = path else { println!("Which file? willcall league check willcall-league-2026-12-25.json"); return false };
+    let Some(path) = path else { println!("Which file? {} league check ai-league-2026-12-25.json", env!("CARGO_PKG_NAME")); return false };
     // Names in it are someone else's words, and a terminal does what some letters say.
     let plain = |x: &str| league::trim(x, 400);
     let s: Season = match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) { Ok(s) => s, Err(x) => { println!("We can’t read that as a season: {}", plain(&x)); return false } };

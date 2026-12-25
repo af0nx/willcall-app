@@ -10,7 +10,7 @@ use std::{sync::LazyLock, time::Duration};
 pub struct Service { pub id: &'static str, pub name: &'static str, base: &'static str, pub keys: &'static str, pub prices: &'static str, pub about: &'static str }
 /// Read in each one's documentation on December 25, 2026. Models and prices aren't in here, because a list like that is old the day after.
 pub const SERVICES: [Service; 7] = [
-    Service { id: "openrouter", name: "OpenRouter", base: "https://openrouter.ai/api/v1", keys: "https://openrouter.ai/settings/keys", prices: "", about: "One key for Claude, GPT, Gemini and hundreds more. Some models cost nothing, and it tells Willcall what the others do." },
+    Service { id: "openrouter", name: "OpenRouter", base: "https://openrouter.ai/api/v1", keys: "https://openrouter.ai/settings/keys", prices: "", about: "One key for Claude, GPT, Gemini and hundreds more. Some models cost nothing, and it tells us what the others do." },
     Service { id: "ollama", name: "Ollama", base: "http://localhost:11434/v1", keys: "", prices: "", about: "Free models that run on this computer. No key, and nothing leaves it." },
     Service { id: "lmstudio", name: "LM Studio", base: "http://localhost:1234/v1", keys: "", prices: "", about: "The same idea with another program. Turn its server on first." },
     Service { id: "anthropic", name: "Anthropic", base: "https://api.anthropic.com/v1", keys: "https://platform.claude.com/docs/en/get-api-key", prices: "https://platform.claude.com/docs/en/about-claude/pricing", about: "Claude from the source. Max, Ultra and Team plans come with monthly credit for this, so it may already be paid for." },

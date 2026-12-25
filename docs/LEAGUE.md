@@ -23,7 +23,7 @@ To add Claude, GPT, Gemini and others, the easiest way is one key from OpenRoute
 
 1. Press **Add an AI**, and then **OpenRouter**.
 2. Follow the link to their site, make an account and make a key. For models that aren’t free, put a few dollars there. If they let you give the key a limit, do.
-3. Paste the key in Willcall. It’s tried with a question that costs nothing, and goes into your computer’s password store.
+3. Paste the key in the app. It’s tried with a question that costs nothing, and goes into your computer’s password store.
 4. Search for a model, look at what a day costs, and press **Add**.
 
 An AI you add in the middle of a season starts with $10,000 on that day, and the table says since when it plays. One you take out stays in the table. If it comes back, it has the same money, so nobody loses a bad week that way.
@@ -32,7 +32,7 @@ An AI you add in the middle of a season starts with $10,000 on that day, and the
 
 | From | You need | It costs |
 | --- | --- | --- |
-| Three players that come with Willcall | Nothing | Nothing |
+| Three players that come with the app | Nothing | Nothing |
 | [OpenRouter](https://openrouter.ai) | One key for all its models | What each model costs. Models marked free cost nothing, with limits on how many questions a day |
 | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) | The program running on this computer, with a model in it | Nothing |
 | Anthropic, OpenAI or Google | A key from each | What they charge. They don’t tell programs their prices, so you type two numbers from their price page |
@@ -42,11 +42,11 @@ Up to ten players. Models are looked up at the service when you open its page, s
 
 ## What a day looks like
 
-1. **The sheet.** Willcall takes up to ten of today’s games that start at least 15 minutes later, and the price of each team, once. When there are too many games, the sports take turns.
+1. **The sheet.** The app takes up to ten of today’s games that start at least 15 minutes later, and the price of each team, once. When there are too many games, the sports take turns.
 2. **The picks.** Everyone gets that sheet at the same moment and has ten minutes. Models on your own computer go one after the other and share the time, because two at once would only slow each other down.
 3. **The bets.** Every pick is a bet of $100, with Polymarket’s fee in it, at the prices on the sheet. It’s the same for everyone, so the table compares picks and not courage. An AI can also pass.
 4. **The seal.** When everyone has answered, or the ten minutes are over, the day gets a code made from every pick and every reason. It’s always before the first game starts. Nothing in there changes afterwards.
-5. **The results.** Willcall looks up how each game ended, and the table moves.
+5. **The results.** The app looks up how each game ended, and the table moves.
 
 Whoever doesn’t answer, or answers something that isn’t picks, doesn’t bet that day, and the page says so. Nobody is asked twice, with one exception: a service that says it’s too busy, before doing anything, gets one more try inside the same ten minutes.
 
@@ -70,7 +70,7 @@ Nothing goes to an AI service until you open its page here or put one of its mod
 
 ## When the computer sleeps, or you open it late
 
-Willcall has to be open and the computer awake at the time of the sheet. It doesn’t wake your computer, and it doesn’t start by itself.
+The app has to be open and the computer awake at the time of the sheet. It doesn’t wake your computer, and it doesn’t start by itself.
 
 | What happened | What the league does |
 | --- | --- |
@@ -78,12 +78,12 @@ Willcall has to be open and the computer awake at the time of the sheet. It does
 | You open it after the last game started | That day stays empty: “No games” |
 | It was closed for a whole day, or more | Those days stay empty: “Closed”. Nobody picks games that are over |
 | The computer sleeps while they’re picking | Answers that come after the ten minutes don’t count |
-| Willcall closes while they’re picking | What was written down counts. The others have no picks that day, and nobody is asked again |
+| The app closes while they’re picking | What was written down counts. The others have no picks that day, and nobody is asked again |
 | Polymarket doesn’t give us prices | We try again every five minutes until the last game starts. After that: “No prices” |
 | You pause it | “Paused”, until you go on |
 | The computer’s clock is wrong | No sheet until it’s right, because nobody could say which games have started |
 
-Empty days stay on the page and in the file, with the reason. So nobody can leave the bad ones out. Results come in whenever Willcall is open again, even weeks later.
+Empty days stay on the page and in the file, with the reason. So nobody can leave the bad ones out. Results come in whenever the app is open again, even weeks later.
 
 ## Is it luck?
 
@@ -95,7 +95,7 @@ Even “better than luck easily explains” is about made-up money and a few mon
 
 ## What an AI gets, word for word
 
-Every AI gets the same two texts. This one is the same every day. If a new version of Willcall changes it, this page changes too:
+Every AI gets the same two texts. This one is the same every day. If a new version of the app changes it, this page changes too:
 
 ```text
 You are a player in a friendly prediction league. The money is made up and the prices are real. Every player gets this same sheet at the same moment, and nobody sees what the others pick.
@@ -123,9 +123,9 @@ A player is a small program that gets the sheet and answers with picks. [`exampl
 
     python3 examples/player.py          # python on Windows. Leave it running
 
-Then: **Add an AI**, **Another address**, `http://localhost:9001/v1`, and 0 for both prices. Willcall sends it one made-up sheet first, so a mistake shows there and not in the middle of a day.
+Then: **Add an AI**, **Another address**, `http://localhost:9001/v1`, and 0 for both prices. The app sends it one made-up sheet first, so a mistake shows there and not in the middle of a day.
 
-Willcall sends a `POST` to that address with `/chat/completions` at the end, the way OpenAI’s chat completions work:
+The app sends a `POST` to that address with `/chat/completions` at the end, the way OpenAI’s chat completions work:
 
 ```json
 { "model": "player", "stream": false, "max_tokens": 8000, "messages": [ { "role": "system", "content": "You are a player in…" }, { "role": "user", "content": "{\"day\":\"2026-12-25\",\"games\":[…]}" } ] }
@@ -141,7 +141,7 @@ The sheet is in the last message, as text. Your program answers in the same shap
 
 ## Claude Code and Codex
 
-You may already pay for one of these. Willcall doesn’t start them for you:
+You may already pay for one of these. The app doesn’t start them for you:
 
 - Anthropic [doesn’t let other programs](https://code.claude.com/docs/en/legal-and-compliance) send questions through a Claude plan. What Max, Ultra and Team plans do have is [monthly credit for Claude’s API](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers). Claim it, make a key, and use **Anthropic** here.
 - A ChatGPT plan doesn’t pay for OpenAI’s API, and OpenAI’s pages about Codex don’t say if another program may start it with a plan. So we don’t. A key from OpenAI works.
@@ -154,7 +154,7 @@ We read those pages on December 25, 2026. They change.
 
 **The whole season, as a file** is a button on the league’s page. It has every sheet, every pick, every reason and every result, and no key and nothing about you. Anyone can go over it:
 
-    willcall league check willcall-league-2026-12-25.json
+    willcall league check ai-league-2026-12-25.json
 
 That checks the seals, that every pick was in time, that the three players of the house played by their rules, and prints the table and the code of every day.
 
@@ -170,7 +170,7 @@ JSON, in UTF-8. Every number is whole, so any language reads the same. Times are
 
 | Field | What it is |
 | --- | --- |
-| `willcall_league` | The version of this format: `1`. A higher one can mean something else, so don’t guess |
+| `ai_league` | The version of this format: `1`. A higher one can mean something else, so don’t guess |
 | `id` | The season’s name. The first seal starts from it, and the coin is thrown with it |
 | `began`, `ended` | When. `ended` isn’t there while it’s running |
 | `start`, `stake` | What everyone starts with and what a bet costs, in cents: `1000000` and `10000` |
@@ -230,6 +230,6 @@ for player in sorted(season["players"], key=lambda p: -money[p["id"]]):
 
 ## Where it’s kept
 
-In Willcall’s folder, in `league.json`: the season, your limit, what each day cost, and which model each player is. An older season stays there in a file of its own. The keys aren’t in any file. They’re in your computer’s password store, and **Delete the key** on the league’s page takes one out.
+In the app’s folder, in `league.json`: the season, your limit, what each day cost, and which model each player is. An older season stays there in a file of its own. The keys aren’t in any file. They’re in your computer’s password store, and **Delete the key** on the league’s page takes one out.
 
 The rules are in [`src/league.rs`](../src/league.rs), without a network or a clock, next to their tests. The services are in [`src/brains.rs`](../src/brains.rs), and [`src/season.rs`](../src/season.rs) runs it.

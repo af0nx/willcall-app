@@ -1,6 +1,6 @@
 //! The rules of an AI league, and the file with its whole season. Every day all the players get one sheet: the same games, at prices taken once.
 //! What each one picks, and why, is sealed before the first game. No network and no clock in here, so every case can be tested.
-//! docs/LEAGUE.md describes the file, and anyone can check one with `willcall league check`.
+//! docs/LEAGUE.md describes the file, and anyone can check one with the `league check` command.
 use crate::{market::{Event, View, clean}, orders::fee, practice::START, results::{ENOUGH, Past, Tale}, time};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -49,13 +49,13 @@ pub struct Result_ { pub game: u32, pub pays: u32, pub at: i64 }
 /// `seal`: empty while answers are still coming.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Round { pub card: Card, #[serde(default)] pub seal: String, #[serde(default)] pub results: Vec<Result_> }
-/// A day without a round. closed: Willcall wasn't open. none: no games. away: no prices to be had. paused: the person paused it.
+/// A day without a round. closed: the app wasn't open. none: no games. away: no prices to be had. paused: the person paused it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Missed { pub day: String, pub why: String }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Season {
-    /// The version of this file.
-    pub willcall_league: u32, pub id: String, #[serde(default, skip_serializing_if = "Option::is_none")] pub began: Option<i64>, #[serde(default, skip_serializing_if = "Option::is_none")] pub ended: Option<i64>,
+    /// The version of this file. The app's name is nowhere in it, so the file outlives a new name.
+    pub ai_league: u32, pub id: String, #[serde(default, skip_serializing_if = "Option::is_none")] pub began: Option<i64>, #[serde(default, skip_serializing_if = "Option::is_none")] pub ended: Option<i64>,
     /// What everyone starts with and what a bet costs, in cents. `time`: when the sheet is made, in minutes after midnight in New York.
     pub start: u32, pub stake: u32, pub time: u32, pub sports: Vec<String>, pub players: Vec<Player>, #[serde(default)] pub rounds: Vec<Round>, #[serde(default)] pub missed: Vec<Missed>,
 }
@@ -240,7 +240,7 @@ impl Row<'_> {
     }
 }
 impl Season {
-    pub fn new(id: String) -> Season { Season { willcall_league: 1, id, began: None, ended: None, start: (START * 100.0) as u32, stake: STAKE, time: 720, sports: ["nba", "nfl", "nhl", "mlb"].map(String::from).to_vec(), players: HOUSE.iter().map(|h| seat(h.0)).collect(), rounds: vec![], missed: vec![] } }
+    pub fn new(id: String) -> Season { Season { ai_league: 1, id, began: None, ended: None, start: (START * 100.0) as u32, stake: STAKE, time: 720, sports: ["nba", "nfl", "nhl", "mlb"].map(String::from).to_vec(), players: HOUSE.iter().map(|h| seat(h.0)).collect(), rounds: vec![], missed: vec![] } }
     /// Playing, and not only being put together or already over.
     pub fn on(&self) -> bool { self.began.is_some() && self.ended.is_none() }
     pub fn playing(&self) -> impl Iterator<Item = &Player> { self.players.iter().filter(|p| p.left.is_none()) }
@@ -278,7 +278,7 @@ pub fn seat(kind: Kind) -> Player { let h = HOUSE.iter().find(|h| h.0 == kind).u
 /* ---------- checking someone's file ---------- */
 /// Go over a season the way a stranger would. The error says what doesn't fit, and where.
 pub fn check(s: &Season) -> Result<(), String> {
-    if s.willcall_league != 1 { return Err("This file is from a newer Willcall. Get the newest one to check it.".into()) }
+    if s.ai_league != 1 { return Err("This file is from a newer version of the app. Get the newest one to check it.".into()) }
     if s.stake != STAKE || s.start != (START * 100.0) as u32 { return Err("The stake or the starting money isn’t the league’s.".into()) }
     if s.players.iter().enumerate().any(|(i, p)| s.players[..i].iter().any(|x| x.id == p.id)) { return Err("Two players have the same name inside the file.".into()) }
     let mut before = s.id.clone();

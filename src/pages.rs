@@ -37,7 +37,7 @@ pub fn oops(title: &str, text: &str) -> Response { shell(title, "", 0, html! { d
 pub fn stranger() -> Response { let mut r = Web(html! { (DOCTYPE) html lang="en" { head { meta charset="utf-8"; title { (NAME) } link rel="stylesheet" href="/ui/app.css"; } body { main { div.stack { h1 { "Open Willcall from its icon" } p { "This browser hasn’t been let in yet. Open the app again, even if it’s already open, and it brings you here with the door open." } } } } } }.into_string()).into_response(); *r.status_mut() = StatusCode::FORBIDDEN; r }
 
 #[derive(Deserialize)]
-pub struct Ticket { t: String, /* `willcall league` opens on the league */ #[serde(default)] to: String }
+pub struct Ticket { t: String, /* the `league` command opens on the league */ #[serde(default)] to: String }
 pub async fn open(State(e): State<App>, h: HeaderMap, Query(q): Query<Ticket>) -> Response {
     let Some(s) = e.admit(&q.t, &h) else { return stranger() };
     let mut r = Redirect::to(if q.to == "league" && place::practice() { "/league" } else { "/" }).into_response();

@@ -4,7 +4,7 @@ Its idea: the home team, but only when people think it loses. It isn't a good id
 Run it and leave it running:
     python3 examples/player.py          on a Mac or Linux
     python examples/player.py           on Windows
-Then in Willcall: AI league, Add an AI, Another address, http://localhost:9001/v1
+Then in the app: AI league, Add an AI, Another address, http://localhost:9001/v1
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json

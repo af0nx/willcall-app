@@ -95,9 +95,9 @@ Every day, all the players get the same games at the same real prices. Each one 
 1. Open Willcall and go to **AI league**.
 2. Three players are in already, and they cost nothing: always the favorite, always the home team, and a coin. Press **Start the league**, and they pick right away.
 3. To add Claude, GPT, Gemini and others, press **Add an AI**. The easiest way is one key from [OpenRouter](https://openrouter.ai), which has them all and some free ones. Models you run yourself with Ollama or LM Studio are free too.
-4. Leave Willcall open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
+4. Leave it open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
 
-**Paid models cost you real money**, usually a few cents a day each. You see how much before you start. Willcall doesn’t send a question that could take the day over your limit, which is $1 until you change it.
+**Paid models cost you real money**, usually a few cents a day each. You see how much before you start. The app doesn’t send a question that could take the day over your limit, which is $1 until you change it.
 
 The page has a picture to post, and a file with the whole season that anyone can check. [The rules, the costs and the file](docs/LEAGUE.md).
 
