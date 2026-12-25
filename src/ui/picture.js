@@ -32,7 +32,9 @@ export function draw(c, p) {
   c.save(); c.translate(x + 2, 62); c.scale(1.35, 1.35); c.fillStyle = GOLD; c.fill(new Path2D('M4 5H44V24L34.5 44L24 26L13.5 44L4 24Z')); c.fillStyle = VELVET; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(9.5 + i * 7.25, 13, 1.9, 0, 7); c.fill(); } c.restore();
   say(c, 'Willcall', x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right');
   paper(c, x, top, w, h, tear); say(c, p.head, in_, top + 76, `650 32px ${TEXT}`, MUT); say(c, p.when, W - in_, top + 76, `450 30px ${TEXT}`, MUT, 'right');
-  const y = wrap(c, p.line, in_, top + 112, wide, p.big ? 78 : 104, p.big ? 3 : 4); if (p.big) { const s = fit(c, p.big, wide, Math.min(290, (tear - y - 150) * 1.05)); say(c, p.big, in_ - 6, y + 62 + s * .8, `850 ${s}px ${DISPLAY}`, p.up ? UP : DOWN); }
+  const y = wrap(c, p.line, in_, top + 112, wide, p.big ? 78 : 104, p.big ? 3 : 4); if (p.big) {
+    // Over the stamp when there's room, and next to it when the rows leave little.
+    const gap = tear - y, over = fit(c, p.big, wide, Math.min(290, (gap - 175) * 1.05)), beside = fit(c, p.big, wide - 420, Math.min(200, gap - 50)), s = Math.max(over, beside); say(c, p.big, in_ - 6, over < beside ? y + gap / 2 + 10 + s * .37 : y + 62 + s * .8, `850 ${s}px ${DISPLAY}`, p.up ? UP : DOWN); }
   p.rows.forEach((r, i) => { const t = tear + 38 + i * each, s = Math.min(100, each - 18); face(c, r.face, in_, t, s); const m = say(c, r.c, W - in_, t + s * .72, `800 ${s * .68}px ${DISPLAY}`, r.up ? UP : DOWN, 'right'); say(c, r.a, in_ + s + 24, t + s * .44, `800 ${s * .56}px ${DISPLAY}`, INK, 'left', wide - m - s - 60); say(c, r.b, in_ + s + 24, t + s * .92, `450 ${s * .36}px ${TEXT}`, MUT, 'left', wide - m - s - 60); });
   say(c, p.foot, in_, top + h - 40, `450 29px ${TEXT}`, MUT, 'left', wide); stamp(c, p.stamp, W - in_ - 150, tear - 74, 50); say(c, 'None of this is real money. Prices from Polymarket US.', x, H - 38, `450 28px ${TEXT}`, '#f3d3dc'); face(c, p.me, W - x - 56, H - 78, 56);
 }

@@ -1,6 +1,6 @@
 //! Coming back: what happened while they were away, told like a friend would, in three lines at most, with one thing worth knowing about how they bet.
 //! Luck is called luck when they win too, and nothing here says or hints that they should bet more.
-use crate::{faces, market::EPS, office::{App, Out, Press, read, write}, orders::{Order, Real, count, money}, pages::{gain, stamp}, results::{ENOUGH, Past}, time, tonight::portrait};
+use crate::{faces, market::EPS, office::{App, Out, Press, read, write}, orders::{Order, Real, count, money}, pages::gain, results::{ENOUGH, Past}, time, tonight::portrait};
 use axum::{Json, extract::State, response::IntoResponse};
 use maud::{Html, html};
 use serde::{Deserialize, Serialize};
@@ -10,13 +10,17 @@ const FILE: &str = "seen.json";
 const DAY: i64 = 86_400_000;
 /// Until when they said they've seen everything. The rest came later, and older files don't have it.
 #[derive(Serialize, Deserialize, Default, Clone)]
-struct Seen { at: i64, /* when the first page was last open */ #[serde(default)] here: i64, /* how long nobody had opened it */ #[serde(default)] gone: i64, /* agents that had more money than they did */ #[serde(default)] front: Vec<String> }
+struct Seen { at: i64, /* when the first page was last open */ #[serde(default)] here: i64, /* how long nobody had opened it */ #[serde(default)] gone: i64, /* when this visit began, and when the one before it ended */ #[serde(default)] came: i64, #[serde(default)] left: i64, /* agents that had more money than they did */ #[serde(default)] front: Vec<String> }
+impl Seen {
+    /// Did they have the page open when it happened? What ended while the program was closed is only found out a moment after it opens.
+    fn live(&self, from: i64, end: i64) -> bool { from > self.came || end > self.came + 180_000 }
+}
 fn seen() -> Seen { read(FILE).ok().flatten().unwrap_or_default() }
 fn keep(s: &Seen) -> std::io::Result<()> { write(FILE, &serde_json::to_vec(s).unwrap_or_default()) }
 pub async fn got_it(State(e): State<App>, _: Press) -> Out {
     let (a, now) = (e.see(), time::now());
     let front = crate::market::lock(&e.players).seats.iter().filter(|(_, x)| passed(&a, &x.see())).map(|(p, _)| p.id.clone()).collect();
-    keep(&Seen { at: now, here: now, gone: 0, front }).map_err(|_| crate::office::no("We couldn’t write that to disk, so nothing changed."))?;
+    keep(&Seen { at: now, here: now, gone: 0, front, ..seen() }).map_err(|_| crate::office::no("We couldn’t write that to disk, so nothing changed."))?;
     Ok(Json(json!({})).into_response())
 }
 
@@ -92,16 +96,17 @@ fn facts(l: &[Past], fees: f64, passed: usize) -> Vec<String> {
 /// Everything that ended since, and the title of the page. None: nothing did.
 pub struct News { pub title: String, lines: Vec<String>, pub body: Html }
 /// A finished bet as what's left of its ticket, with a rubber stamp.
-fn torn(p: &Past, now: i64, real: bool) -> Html {
+fn torn(p: &Past, real: bool) -> Html {
     let (word, t) = (how(p.paid.unwrap_or(0.0)), &p.tale);
     html! { li.torn.won[word == "won"].lost[word == "lost"] { (faces::pick(&p.cat, &p.pick).svg(""))
-        div { p { b { (p.pick) " " (word) } } p.sm.mut { (p.title) ", " @if real { "real money from " a href="/notebook" { "your notebook" } } @else { (stamp(p.end, now)) } } p.sm { "Cost " (money(t.spent)) ", paid " (money(t.back)) "." } }
+        div { p { b { (p.pick) " " (word) } } p.sm.mut { (p.title) @if real { ", real money from " a href="/notebook" { "your notebook" } } } p.sm { "Cost " (money(t.spent)) ", paid " (money(t.back)) "." } }
         div.res { b.big { (gain(t.made())) } span.stamp data-once={ "end " (p.slug) (p.end) } aria-hidden="true" { (match word { "won" => "Won", "lost" => "Lost", _ => "Called off" }) } } } }
 }
 fn news(a: &Real, notes: &[Past], others: &[(String, String, Real)], s: &Seen, now: i64) -> Option<News> {
     // What they sold themselves is no news. Neither is an order they took out.
     let l: Vec<&Past> = a.history.past.iter().rev().filter(|p| p.end > s.at && p.paid.is_some()).collect();
-    let left: Vec<&Order> = a.orders.iter().filter(|o| o.waits() && o.end.is_some_and(|t| t > s.at) && (o.got.shares > 0.005 || !o.quit.as_deref().is_some_and(|q| q.starts_with("You ")))).collect();
+    // A turn that came while they were looking is on its ticket already.
+    let left: Vec<&Order> = a.orders.iter().filter(|o| o.waits() && o.end.is_some_and(|t| t > s.at && if o.got.shares > 0.005 { t > s.left && !s.live(o.at, t) } else { !o.quit.as_deref().is_some_and(|q| q.starts_with("You ")) })).collect();
     let rest: Vec<_> = others.iter().filter(|x| x.2.history.past.iter().any(|p| p.end > s.at && p.paid.is_some())).collect();
     if l.is_empty() && left.is_empty() && rest.is_empty() && notes.is_empty() { return None }
     let made: f64 = l.iter().map(|p| p.tale.made()).sum();
@@ -112,10 +117,11 @@ fn news(a: &Real, notes: &[Past], others: &[(String, String, Real)], s: &Seen, n
     let recent = &a.history.past[a.history.past.len().saturating_sub(40)..];
     let known = facts(recent, a.history.fees, waited);
     let fact = known.get(time::et(now).n.unsigned_abs() as usize % known.len().max(1)).cloned();
+    let live = l.iter().map(|p| (p.at, p.end)).chain(left.iter().map(|o| (o.at, o.end.unwrap_or(0)))).chain(rest.iter().flat_map(|x| x.2.history.past.iter().filter(|p| p.end > s.at).map(|p| (p.at, p.end)))).chain(notes.iter().map(|p| (p.at, p.end))).all(|(from, end)| s.live(from, end));
     let body = html! { section.dawn aria-label="Since you last looked" { div.stack {
-        div.tale { p.lead { (if s.gone > 36 * 3_600_000 { format!("It’s been {}. Here’s what you missed.", days(s.gone)) } else { "While you were away".into() }) } @for x in &lines { p { (x) } } @if let Some(x) = &fact { p.fact { b { "Worth knowing" } " " (x) } } }
+        div.tale { p.lead { (if live { "Just now".into() } else if s.gone > 36 * 3_600_000 { format!("It’s been {}. Here’s what you missed.", days(s.gone)) } else { "While you were away".into() }) } @for x in &lines { p { (x) } } @if let Some(x) = &fact { p.fact { b { "Worth knowing" } " " (x) } } }
         div.row { button.btn.go type="button" data-do="/api/seen" { "Got it" } @if !l.is_empty() { a.btn href="/week" { "Show someone" } } } }
-        div.stack { ul.torns { @for p in l.iter().take(6) { (torn(p, now, false)) } @for p in notes.iter().rev().take(6) { (torn(p, now, true)) }
+        div.stack { ul.torns { @for p in l.iter().take(6) { (torn(p, false)) } @for p in notes.iter().rev().take(6) { (torn(p, true)) }
             @for o in left.iter().take(6) { li.torn { (faces::pick(&o.to.cat, &o.to.pick).svg("")) div { p { b { (o.to.pick) } " " span.mut.sm { (o.to.title) ", in line" } } p.sm { (o.note) } } } }
             @for (id, name, x) in &rest { @let l: Vec<f64> = x.history.past.iter().filter(|p| p.end > s.at && p.paid.is_some()).map(|p| p.tale.made()).collect(); li.torn { (portrait(id, x).svg("")) div { p { b { (name) } } p.sm.mut { (l.len()) (if l.len() == 1 { " bet" } else { " bets" }) " ended. " a href={ "/results/" (id) } { (if l.len() == 1 { "See it" } else { "See them" }) } } } div.res { b.big { (gain(l.iter().sum())) } } } } }
             @if l.len() > 6 || left.len() > 6 { p.sm { "The rest are in " a href="/results" { "your results" } "." } } }
@@ -126,7 +132,12 @@ fn days(ms: i64) -> String { let n = (ms as f64 / DAY as f64).round() as i64; if
 /// What happened since they last pressed “Got it”. It also remembers that they were here.
 pub fn since(e: &App, a: &Real, others: &[(String, String, Real)], now: i64) -> Option<News> {
     let mut s = seen();
-    if now < s.here || now - s.here > 600_000 { if s.here > 0 && now - s.here > DAY / 2 { s.gone = now - s.here } s.here = now; let _ = keep(&s); }
+    if now < s.here || now - s.here > 60_000 {
+        // An open page looks every few seconds, so a quarter of an hour without it means that nobody was here.
+        if now < s.here || now - s.here > 900_000 { if s.here > 0 && now - s.here > DAY / 2 { s.gone = now - s.here } (s.left, s.came) = (s.here.min(now), now) }
+        s.here = now;
+        let _ = keep(&s);
+    }
     let r = news(a, &e.notes.ended(s.at), others, &s, now);
     // The three lines are the story, and a page with more of them would be a report again.
     debug_assert!(r.as_ref().is_none_or(|n| n.lines.len() <= 3));
@@ -156,6 +167,14 @@ mod tests {
         // An agent's bets don't count as theirs.
         let n = news(&account(&[]), &[], &[("scout".into(), "Scout".into(), account(&[(NOW + 5, Some(1.0), 100.0)]))], &at(NOW), NOW).unwrap();
         assert!(n.title == "Since you last looked" && n.body.into_string().contains("/results/scout"));
+    }
+    #[test]
+    fn what_they_saw_happen_isnt_told_as_missed() {
+        let lead = |s: Seen| news(&account(&[(NOW, Some(1.0), 100.0)]), &[], &[], &s, NOW).unwrap().body.into_string();
+        // Bought during this visit, or over after they'd been here for a while.
+        assert!(lead(Seen { came: NOW - 5000, ..Seen::default() }).contains("Just now") && Seen { came: NOW - 600_000, ..Seen::default() }.live(NOW - DAY, NOW));
+        // Found out right after opening, so it ended while they were gone.
+        assert!(lead(Seen { came: NOW - 500, ..Seen::default() }).contains("While you were away") && lead(Seen { came: NOW - 500, gone: 5 * DAY, ..Seen::default() }).contains("It’s been 5 days."));
     }
     #[test]
     fn it_tells_the_night_like_a_friend() {

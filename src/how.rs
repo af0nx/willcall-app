@@ -19,7 +19,7 @@ pub async fn page(State(e): State<App>, h: HeaderMap) -> Response {
                 ul.steps.dots { li { "Your bets don’t move the price. Real ones do, and big ones more." } li { "Nobody reacts to you. With real money, others can step in front of your order." } li { "Who wins a game has a price that’s seconds old. Everything else can be half a minute old." } } }
             section.stack { h2 { "On your computer" }
                 p { "It asks Polymarket for public prices, and sends nothing about you or your bets to anyone. Only this computer can open this page." }
-                p { "Closing the window leaves it running, so your orders keep their place. “Quit " (NAME) "” at the bottom closes it." }
+                p { "Closing the window leaves it running, so your orders keep their place. “Quit " (NAME) "” at the bottom closes it. The / key goes to the search from any page." }
                 p.sm.mut { "Your practice account is in " span.path { (place::folder().display()) } ". Delete that folder and the program, and nothing is left." } }
             section.stack { h2 { "Real money" }
                 p { "It isn’t open yet. It opens once Polymarket US agrees and someone from outside has checked this app. Then:" }
