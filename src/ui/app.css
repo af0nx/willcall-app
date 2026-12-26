@@ -3,7 +3,7 @@
 @font-face { font-family: Text; src: url(/ui/text.woff2) format("woff2"); font-weight: 100 900; font-display: swap }
 :root { color-scheme: light dark; --velvet: light-dark(#5c1029, #520f26); --deep: light-dark(#430b1e, #2a0713); --gold: #ffc94a; --on-gold: #2b1a00; --bg: light-dark(#fff, #140a0e); --ink: light-dark(#1f0f15, #f9eef1); --mut: light-dark(#6b545e, #b69fa8); --rule: light-dark(#ecdfe4, #38242e); --edge: light-dark(#9a7c88, #806270); --tint: light-dark(#fcedf0, #22131a); --up: light-dark(#0a7547, #55c795); --down: light-dark(#b8330f, #ff9270); --link: light-dark(#7a1537, #ffb3c4); --side: 22px }
 * { box-sizing: border-box }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 0.9375rem/1.5 Text, system-ui, sans-serif; font-variant-numeric: tabular-nums; min-height: 100dvh; display: flex; flex-direction: column }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 0.9375rem/1.5 Text, system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: break-word; min-height: 100dvh; display: flex; flex-direction: column }
 h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
 ul, ol { list-style: none }
 h1 { font: 800 2.875rem/1 Display, Impact, sans-serif; text-wrap: balance } h2 { font: 750 1.5625rem/1.05 Display, Impact, sans-serif; text-wrap: balance } h3 { font-size: 0.9375rem; font-weight: 650 }
