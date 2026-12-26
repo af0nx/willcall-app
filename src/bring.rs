@@ -320,7 +320,11 @@ fn typed(s: &str) -> Cells {
         let (t, before, next) = (at(i).trim_start_matches('@').to_string(), if i > 0 { at(i - 1).to_string() } else { String::new() }, at(i + 1));
         let mut took = 1;
         let n = num(&t);
+        let dayish = |s: &str| month(s).is_some() && s.len() >= 3 || s.contains('/') && day(s).is_some();
         if t.is_empty() && low[i].is_empty() { if w[i].1 { parts.push(vec![]) } }
+        // “Fri Dec 4”
+        else if !c.contains_key(&Kind::Day) && t.len() > 2 && ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].iter().any(|d| d.starts_with(t.as_str())) && dayish(next) {}
+        else if !c.contains_key(&Kind::Day) && t.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n)) && next.len() >= 3 && month(next).is_some() && !["over", "under", "o", "u"].contains(&before.as_str()) { took = 2; c.insert(Kind::Day, format!("{next} {t}")); }
         else if !c.contains_key(&Kind::Day) && (month(&t).is_some() && t.len() >= 3 && next.starts_with(|x: char| x.is_ascii_digit()) && num(digits(next)).is_some_and(|n| n.v <= 31.0) || t.contains('/') && matches!(day(&t), Some(When::Two(..))) || t.len() >= 8 && t.contains(['-', '/', '.']) && day(&t).is_some()) {
             let mut d = t.clone();
             if month(&t).is_some() { d = format!("{t} {next}"); took = 2; if at(i + 2).len() == 4 && at(i + 2).starts_with("20") { d += &format!(" {}", at(i + 2)); took = 3 } }
@@ -381,6 +385,8 @@ impl Row {
 }
 pub fn key(day: Option<i64>, name: &str, each: f64, cost: f64) -> String { format!("{}|{}|{:.0}|{:.0}", day.map_or(String::new(), |d| d.to_string()), name.to_lowercase().split_whitespace().filter(|w| !["ml", "moneyline"].contains(w)).flat_map(str::chars).filter(|c| c.is_alphanumeric() || ['+', '-', '.'].contains(c)).collect::<String>(), each * 200.0, cost * 100.0) }
 fn cent(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+/// What goes in to win this much. If a whole number of dollars wins exactly that, that's what it was, and the cents are only from rounding.
+fn stake(win: f64, p: f64) -> f64 { let c = win * p / (1.0 - p); if cent(c.round() * (1.0 - p) / p) == cent(win) { c.round() } else { cent(c) } }
 /// Two amounts that only differ because someone rounded.
 fn near(a: f64, b: f64) -> bool { (a - b).abs() <= (0.02 * a.abs().max(b.abs())).max(0.05) }
 
@@ -436,7 +442,7 @@ pub fn read(c: &Cells, s: &Style, o: &Opts, today: i64) -> Result<Row, String> {
     let (fee, out) = (amount(Kind::Fee, "The fee")?.map(f64::abs), amount(Kind::Out, "The fee at the end")?.map_or(0.0, f64::abs));
     let got = amount(Kind::Got, "What it won")?.map(f64::abs);
     // At a price, what it won or lost says what went in.
-    if let (None, None, None, Some(p), Some(m)) = (cost, shares, fee, p, made) { match result { Some(Ended::Lost) if m < -0.004 => cost = Some(-m), Some(Ended::Won) if m > 0.004 => cost = Some(cent(m * p / (1.0 - p))), _ => {} } }
+    if let (None, None, None, Some(p)) = (cost, shares, fee, p) { cost = match (amount(Kind::Win, "What it would win")?, made, result) { (Some(w), ..) if w > 0.004 => Some(stake(w, p)), (_, Some(m), Some(Ended::Lost)) if m < -0.004 => Some(-m), (_, Some(m), Some(Ended::Won)) if m > 0.004 => Some(stake(m, p)), _ => None } }
     let paid = amount(Kind::Back, "What came back")?.map(f64::abs);
     let win = match (amount(Kind::Win, "What it would win")?, amount(Kind::Pays, "What it would pay")?) { (Some(w), _) => cost.map(|c| c + w.abs()), (_, Some(p)) => Some(p.abs()), _ => None };
     let won = result == Some(Ended::Won);
@@ -510,28 +516,28 @@ fn act(s: &str) -> Option<Act> {
         "deposit" | "deposited" | "ach" | "wire" | "withdraw" | "withdrawal" | "withdrawn" | "transfer" | "reward" | "rewards" | "bonus" | "interest" | "yield" | "rebate" | "maker rebate" | "referral" => Act::Other, _ => return None })
 }
 /// Everything about one bet, added up on the first row that bought.
-struct Pair { first: usize, last: usize, buys: usize, game: String, pick: String, n: f64, left: f64, cost: f64, fee: f64, back: f64, over: bool }
+struct Pair { first: usize, last: usize, buys: usize, game: String, pick: String, n: f64, left: f64, cost: f64, fee: f64, back: f64, over: bool, /* something came back, and we can't read it */ lame: bool }
 /// Which rows are the same bet, reading from the oldest. `wrong`: rows that can't be put with any, and why.
 fn pairs(c: &[Cells], sep: Sep, inside: bool, down: bool) -> (Vec<Pair>, BTreeSet<usize>, HashMap<usize, String>) {
     let (mut l, mut with, mut wrong): (Vec<Pair>, _, _) = (vec![], BTreeSet::new(), HashMap::new());
     for i in (0..c.len()).map(|i| if down { c.len() - 1 - i } else { i }) {
         let num = |k: Kind| c[i].get(&k).filter(|x| !blank(x)).and_then(|x| number(x, sep).ok()).map(|n| n.v.abs());
         let name = |k: Kind| c[i].get(&k).map_or(String::new(), |x| clean(x).to_lowercase());
-        let (n, p, game, pick) = (num(Kind::Shares), c[i].get(&Kind::Price).and_then(|x| match price(x, sep) { Ok(Price::Sure(p)) => Some(p), _ => None }), name(Kind::Game), name(Kind::Pick));
+        let (n, p, game, pick) = (num(Kind::Shares), c[i].get(&Kind::Price).and_then(|x| match (price(x, sep), number(x, sep)) { (Ok(Price::Sure(p)), _) => Some(p), /* what a share pays at the end */ (_, Ok(n)) if n.v == 0.0 || n.v == 1.0 => Some(n.v), _ => None }), name(Kind::Game), name(Kind::Pick));
         let (usd, fee) = (num(Kind::Cost).or(num(Kind::Back)).or(n.zip(p).map(|(n, p)| n * p)), num(Kind::Fee).unwrap_or(0.0));
         let at = |l: &[Pair], pick: &str| l.iter().rposition(|x| !x.over && x.game == game && x.pick == pick);
         match c[i].get(&Kind::Act).map(|x| (x, act(x))) {
             None => { wrong.insert(i, "This row doesn’t say if you bought or sold.".into()); }
             Some((x, None)) => { wrong.insert(i, format!("We don’t know what this row did to your bets: {}", line(x, 40))); }
             Some((_, Some(Act::Other))) => { with.insert(i); }
-            Some((_, Some(Act::Buy))) => { let (Some(n), Some(usd)) = (n.or(usd.zip(p).map(|(c, p)| c / p)), usd) else { continue }; match at(&l, &pick) { Some(k) => { let x = &mut l[k]; (x.last, x.buys, x.n, x.left, x.cost, x.fee) = (i, x.buys + 1, x.n + n, x.left + n, x.cost + usd, x.fee + fee); with.insert(i); } None => l.push(Pair { first: i, last: i, buys: 1, game, pick, n, left: n, cost: usd, fee, back: 0.0, over: false }) } }
+            Some((_, Some(Act::Buy))) => { let (Some(n), Some(usd)) = (n.or(usd.zip(p).filter(|x| x.1 > 0.0).map(|(c, p)| c / p)), usd) else { continue }; match at(&l, &pick) { Some(k) => { let x = &mut l[k]; (x.last, x.buys, x.n, x.left, x.cost, x.fee) = (i, x.buys + 1, x.n + n, x.left + n, x.cost + usd, x.fee + fee); with.insert(i); } None => l.push(Pair { first: i, last: i, buys: 1, game, pick, n, left: n, cost: usd, fee, back: 0.0, over: false, lame: false }) } }
             Some((_, Some(a))) => {
                 // What pays out at the end often doesn't say which side won, and the shares do.
                 let all: Vec<usize> = (0..l.len()).filter(|k| !l[*k].over && l[*k].game == game).collect();
                 let k = at(&l, &pick).or_else(|| if a == Act::Sell || !pick.is_empty() && !game.is_empty() && !["yes", "no"].contains(&pick.as_str()) && all.is_empty() { None } else if let [k] = all[..] { Some(k) } else { let m: Vec<usize> = all.iter().copied().filter(|k| usd.is_some_and(|b| near(b, l[*k].left))).collect(); if let [k] = m[..] { Some(k) } else { None } });
-                let (Some(k), Some(usd)) = (k, usd) else { wrong.insert(i, if usd.is_none() { "This row doesn’t say how much came back." } else if all.is_empty() { "This is what came back from a bet, and no row says what you bought." } else { "We can’t tell which of your bets this came back from." }.into()); continue };
-                let (x, n) = (&mut l[k], n.or(p.map(|p| usd / p)));
-                if a == Act::Sell { match n { None => { wrong.insert(i, "This sale doesn’t say how many shares.".into()); continue } Some(n) if n > x.left * 1.005 + 0.01 => { wrong.insert(i, format!("This sold {} shares, and the rows before it only bought {}.", count(n), count(x.left))); continue } Some(n) => x.left -= n } } else { x.left = 0.0 }
+                let (Some(k), Some(usd)) = (k, usd) else { for j in k.map_or(all.clone(), |k| vec![k]) { l[j].lame = true } wrong.insert(i, if usd.is_none() { "This row doesn’t say how much came back." } else if all.is_empty() { "This is what came back from a bet, and no row says what you bought." } else { "We can’t tell which of your bets this came back from." }.into()); continue };
+                let (x, n) = (&mut l[k], n.or(p.filter(|p| *p > 0.0).map(|p| usd / p)));
+                if a == Act::Sell { match n { None => { x.lame = true; wrong.insert(i, "This sale doesn’t say how many shares.".into()); continue } Some(n) if n > x.left * 1.005 + 0.01 => { x.lame = true; wrong.insert(i, format!("This sold {} shares, and the rows before it only bought {}.", count(n), count(x.left))); continue } Some(n) => x.left -= n } } else { x.left = 0.0 }
                 x.back += (usd - if inside { 0.0 } else { fee }).max(0.0);
                 x.over = x.left <= x.n * 0.005 + 0.01;
                 with.insert(i);
@@ -551,7 +557,8 @@ fn pair(c: &mut [Cells], s: &mut Style, o: &Opts) -> HashMap<usize, String> {
         let day = c[x.last].get(&Kind::Day).cloned();
         let r = &mut c[x.first];
         if x.buys > 1 { for k in [Kind::Price, Kind::Cents, Kind::Fee] { r.remove(&k); } r.insert(Kind::Cost, format!("{:.2}", x.cost)); r.insert(Kind::Shares, format!("{:.4}", x.n)); if x.fee > 0.0 { r.insert(Kind::Fee, format!("{:.2}", x.fee)); } if let Some(d) = day { r.insert(Kind::Day, d); } }
-        if x.over || x.back > 0.0 && o.lost { r.insert(Kind::Back, format!("{:.2}", x.back)); }
+        if x.lame { wrong.insert(x.first, "Something came back from this one, in a row we couldn’t put with it. Say here how it ended.".into()); }
+        else if x.over || x.back > 0.0 && o.lost { r.insert(Kind::Back, format!("{:.2}", x.back)); }
         else if x.back > 0.0 { wrong.insert(x.first, format!("You sold {} of {} shares, and no row says what became of the rest.", count(x.n - x.left), count(x.n))); }
         else { s.alone += 1; if o.lost { r.insert(Kind::Result, "lost".into()); } }
     }
@@ -612,6 +619,8 @@ mod tests {
         is(&one("3-leg parlay +595 $10 ❌"), "", "3-leg parlay", 10.0, 69.5, Some(-10.0));
         is(&one("Sinner vs Alcaraz: Sinner 55 cents 20 shares ✅"), "", "Sinner", 11.0, 20.0, Some(9.0));
         is(&one("Hornets 41¢ 100 shares"), "", "Hornets", 41.0, 100.0, None);
+        is(&one("Fri Dec 4 Lakers -150 $50 W"), "2026-12-4", "Lakers", 50.0, 83.33, Some(33.33));
+        is(&one("5 Dec Heat EVEN $10 W"), "2026-12-5", "Heat", 10.0, 20.0, Some(10.0));
         let r = one("live Lakers $0.41 200 shares fee $3.36 lost");
         assert_eq!((r.cost, r.fee, r.live, r.back()), (85.36, Some(3.36), Some(true), 0.0));
         let r = one("Bought 100 contracts of Hornets at $0.41 for $41.00 + $1.68 fee, lost");
@@ -649,6 +658,8 @@ mod tests {
         assert_eq!(sums(go("Date\tPick\tOdds\tResult\tUnits\n12/1\tLakers\t-150\tW\t+1.00\n12/2\tBills -3.5\t-110\tL\t-1.10\n12/3\tHeat\t+100\tP\t0\n", &o)[..2].to_vec()), [(30.0, 20.0), (22.0, -22.0)]);
         // The way a table is written in a post, and a push by its sign.
         assert_eq!(sums(go("| Date | Pick | Odds | Risk | W/L |\n|------|:----|---:|---|---|\n| 12/1 | Lakers ML | -150 | $50 | W |\n| 12/2 | Heat | +100 | $20 | ➖ |\n", &Opts::default())), [(50.0, 33.33), (20.0, 0.0)]);
+        // What it would win at a price says what went in.
+        assert_eq!(sums(go("Pick,Odds,To Win,Result\nLakers,-150,33.33,W\nHeat,+130,26,L\n", &Opts::default())), [(50.0, 33.33), (20.0, -20.0)]);
         // Numbers with no names over them wait until the person says what they are.
         assert!(why("12/1\tLakers\t-150\t50\t83.33\n12/2\tHeat\t+120\t25\t0\n").contains("Say above what each column is"));
         // The same without its first line, the way most people copy it.
@@ -695,6 +706,9 @@ mod tests {
         // The oldest first, with a fee each way: another place, and the same rules.
         let t = "Activity Date\tDescription\tTrans Code\tQuantity\tPrice\tAmount\tFee\n12/3/2026\tLakers\tBTO\t100\t$0.60\t($60.00)\t$1.00\n12/3/2026\tLakers\tSTC\t100\t$0.75\t$75.00\t$1.00\n12/4/2026\tCeltics\tSTC\t10\t$0.75\t$7.50\t\n12/5/2026\tJazz\tSplit\t10\t\t$5.00\t\n";
         assert_eq!(bets(t, &Opts::default()), (vec![b("2026-12-3", "Lakers", 61.0, 100.0, Some(13.0)), Err("This is what came back fro".into()), Err("We don’t know what this ".into())], 1, 0));
+        // What pays $1 or nothing at the end, and one whose end can't be read: that one isn't offered as lost.
+        let t = "Market,Outcome,Action,Shares,Price,Fee,Date\nHornets at Magic,Hornets,Buy,100,$0.41,$1.68,2026-12-20\nHornets at Magic,Hornets,Sell,40,$0.60,$0.67,2026-12-20\nHornets at Magic,Hornets,Sell,60,$0.70,$0.88,2026-12-20\nBulls at Heat,Bulls,Buy,50,$0.30,$0.74,2026-12-21\nBulls at Heat,Bulls,Settlement,50,$1.00,$0,2026-12-22\nSuns at Kings,Suns,Buy,20,$0.55,$0.35,2026-12-22\nSuns at Kings,Suns,Settlement,20,$0.00,$0,2026-12-23\nJazz at Nets,Jazz,Buy,10,$0.50,$0.10,2026-12-23\nJazz at Nets,Jazz,Settlement,,,,2026-12-24\n";
+        assert_eq!(bets(t, &Opts { lost: true, ..Opts::default() }), (vec![b("2026-12-20", "Hornets", 42.68, 100.0, Some(21.77)), b("2026-12-21", "Bulls", 15.74, 50.0, Some(34.26)), b("2026-12-22", "Suns", 11.35, 20.0, Some(-11.35)), Err("Something came back from t".into()), Err("This row doesn’t say how".into())], 4, 0));
         // A list that only says “Buy” has a bet in each row, and its results are its own.
         assert_eq!(bets("Side,Bet,Price,Shares,Result\nBuy,Lakers,60¢,100,W\nBuy,Lakers,60¢,50,L\n", &Opts::default()), (vec![b("", "Lakers", 60.0, 100.0, Some(40.0)), b("", "Lakers", 30.0, 50.0, Some(-30.0))], 0, 0));
     }
