@@ -38,7 +38,7 @@ impl Desk {
 }
 /// What becomes of a row if they say yes now.
 #[derive(Clone, Debug, PartialEq)]
-enum Is { New, /* it's in the notebook, open, and this says how it ended */ Ends(String), Old, /* the same as the row on this line */ Twice(usize), /* it belongs to another row, or to no bet */ Part, Out, Bad }
+enum Is { New, /* it's in the notebook, open, and this says how it ended */ Ends(String), Old, /* the same as the row on this line */ Twice(usize), /* the same as one from somewhere else, but for a day */ Like(Option<i64>), /* it belongs to another row, or to no bet */ Part, Out, Bad }
 struct Seen { pile: i64, i: usize, line: usize, by: String, raw: String, row: Result<Row, String>, is: Is }
 fn today() -> i64 { time::et(time::now()).n }
 fn raw(l: &List, i: usize) -> String { l.rows.get(i).map_or(String::new(), |r| bring::line(&r.1.iter().map(|x| x.trim()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "), 160)) }
@@ -48,6 +48,10 @@ fn look(l: &[Pile], known: &[(String, String, String, bool)], today: i64) -> (Ve
     let (mut have, mut used): (HashMap<&str, Vec<&(String, String, String, bool)>>, HashSet<&str>) = (HashMap::new(), HashSet::new());
     for k in known { have.entry(&k.1).or_default().push(k); if !k.2.is_empty() { have.entry(&k.2).or_default().push(k) } }
     let mut seen: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+    // One place writes the day of the game and another the day it paid, and two places with the same bet can't prove it twice.
+    let part = |k: &str| k.split_once('|').map(|(d, x)| (d.parse::<i64>().ok(), x.to_string())).unwrap_or_default();
+    let mut close: HashMap<String, Vec<(Option<i64>, i64, String, String)>> = HashMap::new();
+    for k in known { let (d, x) = part(&k.1); close.entry(x).or_default().push((d, 0, k.0.clone(), k.2.clone())) }
     for p in l {
         let (rows, s) = bring::rows(&p.list, &p.opts, today);
         // A row they wrote themselves reads the way they typed it, whatever the rest of the list does.
@@ -59,8 +63,12 @@ fn look(l: &[Pile], known: &[(String, String, String, bool)], today: i64) -> (Ve
                 Ok(r) => { let (key, fits) = (r.key(), |id: &str| id.is_empty() || r.id.is_empty() || id == r.id);
                     let old = have.get(r.id.as_str()).filter(|_| !r.id.is_empty()).into_iter().chain(have.get(key.as_str())).flatten().find(|k| !used.contains(k.0.as_str()) && fits(&k.2));
                     let twin = seen.get(&key).and_then(|l| l.iter().find(|x| fits(&x.1)).map(|x| x.0));
+                    let (day, rest) = part(&key);
+                    let like = close.get(&rest).and_then(|l| l.iter().find(|x| x.1 != p.id && !used.contains(x.2.as_str()) && fits(&x.3) && day.zip(x.0).is_none_or(|(a, b)| (a - b).abs() <= 1))).map(|x| x.0);
                     seen.entry(key).or_default().push((line, r.id.clone()));
-                    match (old, twin) { (Some(k), _) => { used.insert(&k.0); if k.3 && r.end != End::Open { Is::Ends(k.0.clone()) } else { Is::Old } } (None, Some(n)) if !p.keep.contains(&i) => Is::Twice(n), _ => Is::New } }
+                    let is = match (old, twin, like) { (Some(k), ..) => { used.insert(&k.0); if k.3 && r.end != End::Open { Is::Ends(k.0.clone()) } else { Is::Old } } _ if p.keep.contains(&i) => Is::New, (_, Some(n), _) => Is::Twice(n), (_, _, Some(d)) => Is::Like(d), _ => Is::New };
+                    if is == Is::New { close.entry(rest).or_default().push((day, p.id, String::new(), r.id.clone())) }
+                    is }
             };
             o.push(Seen { pile: p.id, i, line, by: p.by.clone(), raw: raw(&p.list, i), row, is });
         }
@@ -173,7 +181,7 @@ pub fn pictures() -> Html { html! { div.stack.tight { h3 { "Only have screenshot
 pub fn waiting(e: &App) -> Html {
     let (_, l, _) = seen(e);
     let n = |f: &dyn Fn(&Seen) -> bool| l.iter().filter(|x| f(x)).count();
-    let (new, bad) = (n(&|x| matches!(x.is, Is::New | Is::Ends(_) | Is::Twice(_))), n(&|x| x.is == Is::Bad));
+    let (new, bad) = (n(&|x| matches!(x.is, Is::New | Is::Ends(_) | Is::Twice(_) | Is::Like(_))), n(&|x| x.is == Is::Bad));
     let by: BTreeSet<&str> = l.iter().filter(|x| !x.by.is_empty()).map(|x| x.by.as_str()).collect();
     html! { @if new + bad > 0 { (style()) div.waits { div { p.mid { (some(new + bad, "row waits", "rows wait")) " for your yes" } p { @if !by.is_empty() { "Handed over by " (by.into_iter().collect::<Vec<_>>().join(" and ")) ". " } @if new == 0 { "We couldn’t read " (if bad == 1 { "it" } else { "them" }) ". Fix " (if bad == 1 { "it" } else { "them" }) " or leave " (if bad == 1 { "it" } else { "them" }) " out." } @else { "Nothing is in your notebook until you’ve looked." } } } a.btn.go href=(CHECK) { "Look at " (if new + bad == 1 { "it" } else { "them" }) } } } }
 }
@@ -229,12 +237,12 @@ async fn check(State(e): St, h: HeaderMap, Query(q): Query<Ask>) -> Response {
     let (piles, l, styles) = seen(&e);
     if l.is_empty() { return shell("Your bets", "notebook", 0, html! { div.stack.wide { div { h1 { "Bring your bets" } p { "Nothing is waiting right now." } } (door(true)) p { a href="/notebook" { "Back to your notebook" } } } }) }
     let of = |f: &dyn Fn(&Is) -> bool| l.iter().filter(|x| f(&x.is)).collect::<Vec<_>>();
-    let (new, bad, twice, old, out) = (of(&|x| matches!(x, Is::New | Is::Ends(_))), of(&|x| *x == Is::Bad), of(&|x| matches!(x, Is::Twice(_))), of(&|x| *x == Is::Old), of(&|x| *x == Is::Out));
+    let (new, bad, twice, old, out) = (of(&|x| matches!(x, Is::New | Is::Ends(_))), of(&|x| *x == Is::Bad), of(&|x| matches!(x, Is::Twice(_) | Is::Like(_))), of(&|x| *x == Is::Old), of(&|x| *x == Is::Out));
     let part = l.iter().filter(|x| x.is == Is::Part).count();
     let (pages, more) = (new.len().div_ceil(SHOWN).max(1), piles.iter().map(|p| p.list.more).sum::<usize>());
     let at = q.page.clamp(1, pages);
     let open = q.fix.split_once('-').and_then(|(p, i)| Some((p.parse::<i64>().ok()?, i.parse::<usize>().ok()?))).and_then(|(p, i)| Some((piles.iter().find(|x| x.id == p)?, l.iter().find(|x| x.pile == p && x.i == i)?)));
-    let rows = |title: Html, l: &[&Seen], act: &dyn Fn(&Seen) -> Html| html! { section.stack { (title) ul.list.rough { @for x in l.iter().take(SHOWN) { li { div { p.sm.mut { (from(x)) } p.raw { (x.raw) } @match (&x.row, &x.is) { (Err(why), _) => p.down { (why) }, (_, Is::Twice(n)) => p { "The same bet as line " (n) "." }, _ => {} } } div.row { (act(x)) } } } } @if l.len() > SHOWN { p.sm.mut { "And " (count((l.len() - SHOWN) as f64)) " more like these." } } } };
+    let rows = |title: Html, l: &[&Seen], act: &dyn Fn(&Seen) -> Html| html! { section.stack { (title) ul.list.rough { @for x in l.iter().take(SHOWN) { li { div { p.sm.mut { (from(x)) } p.raw { (x.raw) } @match (&x.row, &x.is) { (Err(why), _) => p.down { (why) }, (_, Is::Twice(n)) => p { "The same bet as line " (n) "." }, (_, Is::Like(d)) => p { "It looks like one you have" @match d { Some(_) => { ", from " (date(*d)) }, None => ", without a date" } "." }, _ => {} } } div.row { (act(x)) } } } } @if l.len() > SHOWN { p.sm.mut { "And " (count((l.len() - SHOWN) as f64)) " more like these." } } } };
     let ask: String = piles.iter().zip(&styles).map(|(p, s)| questions(p, s, bad.iter().filter(|x| x.pile == p.id).count()).into_string()).collect();
     shell("Is this right?", "notebook", 0, html! { (style()) div.stack.wide {
         div.till-top { div { h1 { "Is this right?" } p { @if new.is_empty() { "There’s nothing new to write down yet. " } @else { (some(new.len(), "bet is", "bets are")) " ready. " } @if !bad.is_empty() { (some(bad.len(), "row needs", "rows need")) " your help. " } @if !old.is_empty() { (some(old.len(), "is", "are")) " in your notebook already. " } @if !out.is_empty() { (count(out.len() as f64)) " left out. " } @if part > 0 { (some(part, "row is", "rows are")) " about money that came back or moved, and not a new bet. " } "Nothing is written down until you say so." } @if more > 0 { p.down { "Your list has " (count(more as f64)) " more rows than we take at once. Bring those after these." } } }
@@ -333,6 +341,12 @@ mod tests {
         assert_eq!(is(&[pile("Date,Bet,Odds,Stake,Result\n2026-12-03,Lakers,-150,50.00,Win\n")], &after(&l)), [Is::Old]);
         // It was open, and this list knows how it ended.
         assert_eq!(is(&[pile("12/3 Lakers -150 $50 W")], &after(&[pile("12/3 Lakers -150 $50")])), [Is::Ends("n0".into())]);
+        // A day apart, or without a day, it could be the same one, and then they say. In one list, two days are two bets.
+        let lakers = after(&[pile("12/3 Lakers -150 $50 W")]);
+        assert_eq!(is(&[pile("12/4 Lakers ML 60¢ $50 W\n12/5 Lakers -150 $50 W\nLakers -150 $50 W")], &lakers), [Is::Like(Some(20_790)), Is::New, Is::Like(Some(20_790))]);
+        assert_eq!(is(&[pile("12/3 Lakers -150 $50 W\n12/4 Lakers -150 $50 W")], &[]), [Is::New, Is::New]);
+        assert_eq!(is(&[pile("12/3 Lakers -150 $50 W\n12/4 Lakers -150 $50 W")], &lakers), [Is::Old, Is::New]);
+        assert_eq!(is(&[pile("12/3 Lakers -150 $50 W"), Pile { id: 2, by: "Claude".into(), ..pile("12/4 Lakers -150 $50 W") }], &[]), [Is::New, Is::Like(Some(20_790))]);
         // Two bets with names of their own aren't the same one, however alike they are.
         let t = "Bet ID,Date,Bet,Odds,Stake,Result\nabc-1001,12/3/2026,Lakers,-150,50,W\nabc-1002,12/3/2026,Lakers,-150,50,W\n";
         assert_eq!((is(&[pile(t)], &[]), is(&[pile(t)], &after(&[pile(t)]))), (vec![Is::New, Is::New], vec![Is::Old, Is::Old]));

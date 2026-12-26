@@ -371,7 +371,7 @@ impl Row {
     /// The same bet, however many times it's brought. How it ended isn't in it, because that changes.
     pub fn key(&self) -> String { key(self.day, self.name(), self.cost / self.shares, self.cost) }
 }
-pub fn key(day: Option<i64>, name: &str, each: f64, cost: f64) -> String { format!("{}|{}|{:.0}|{:.0}", day.map_or(String::new(), |d| d.to_string()), name.chars().filter(|c| c.is_alphanumeric() || ['+', '-', '.'].contains(c)).collect::<String>().to_lowercase(), each * 200.0, cost * 100.0) }
+pub fn key(day: Option<i64>, name: &str, each: f64, cost: f64) -> String { format!("{}|{}|{:.0}|{:.0}", day.map_or(String::new(), |d| d.to_string()), name.to_lowercase().split_whitespace().filter(|w| !["ml", "moneyline"].contains(w)).flat_map(str::chars).filter(|c| c.is_alphanumeric() || ['+', '-', '.'].contains(c)).collect::<String>(), each * 200.0, cost * 100.0) }
 fn cent(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
 /// Two amounts that only differ because someone rounded.
 fn near(a: f64, b: f64) -> bool { (a - b).abs() <= (0.02 * a.abs().max(b.abs())).max(0.05) }
@@ -758,6 +758,7 @@ mod tests {
     fn the_same_bet_has_the_same_key() {
         let k = |t: &str| one(t).key();
         assert_eq!(k("12/3 Lakers -150 $50 W"), k("Date,Bet,Odds,Stake,Result\n12/3/2026,Lakers,-150,50,\n"));
+        assert_eq!(k("12/3 Lakers -150 $50 W"), k("12/3 Lakers ML 60¢ $50 W"));
         assert_ne!(k("12/3 Lakers -150 $50 W"), k("12/4 Lakers -150 $50 W"));
         assert_ne!(k("12/3 Lakers -3.5 -110 $50 W"), k("12/3 Lakers +3.5 -110 $50 W"));
     }
