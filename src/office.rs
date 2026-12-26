@@ -67,7 +67,7 @@ pub struct Office {
     /// The practice account. When it's here there is no other: no key is read, and nothing is sent to the exchange.
     practice: Option<Arc<House>>, pub maker: Arc<Mutex<Choice>>,
     /// Empty for the person's own account. An agent with an account of its own has an office of its own: its name, its folder, and no way to the others.
-    pub name: String, folder: String, /* removed: nothing more is done or written */ gone: AtomicBool, /* the others, which only the person's own office has */ pub players: Mutex<Players>, /* real bets the person wrote down, only here too */ pub notes: crate::notebook::Notes, pub alerts: crate::alerts::Alerts, pub league: crate::season::League,
+    pub name: String, folder: String, /* removed: nothing more is done or written */ gone: AtomicBool, /* the others, which only the person's own office has */ pub players: Mutex<Players>, /* real bets the person wrote down, only here too */ pub notes: crate::notebook::Notes, pub alerts: crate::alerts::Alerts, /* one for everyone, because the person's agents play in it too */ pub league: Arc<crate::season::League>,
     /// The last agent that introduced itself here. Only a label: it's what the agent says, not something we checked.
     pub who: Mutex<String>, /* this minute, and questions in it */ asks: Mutex<(i64, u32)>, /* what chance would have paid, for so many finished bets */ pub dice: Mutex<((usize, i64), Arc<(Vec<f64>, Beat)>)>,
     /// The key, once it's out of the password store, for as long as the app is open.
@@ -86,14 +86,14 @@ impl Office {
         let local = match read("local.json")? { Some(l) => l, None => { let l = Local { launch: secret(), agent: secret() }; write("local.json", &serde_json::to_vec(&l).unwrap()).map_err(|e| e.to_string())?; l } };
         let m = Market::new();
         let maker = Arc::new(Mutex::new(read("maker.json")?.unwrap_or_default()));
-        let e = Office::desk(m, place::practice(), local, maker, "", "")?;
+        let e = Office::desk(m, place::practice(), local, maker, Default::default(), "", "")?;
         *lock(&e.doors) = read("doors.json")?.unwrap_or_default();
         // With a real account there are no others.
         if e.practice.is_some() { *lock(&e.players) = Players::open(&e)?; e.notes.load()?; e.alerts.load()?; e.league.load()? }
         Ok(e)
     }
-    /// One account: the person's own, or an agent's. They share prices and the maker, and nothing else.
-    fn desk(m: Market, play: bool, local: Local, maker: Arc<Mutex<Choice>>, name: &str, folder: &str) -> Result<App, String> {
+    /// One account: the person's own, or an agent's. They share prices, the maker and the league, and nothing else.
+    fn desk(m: Market, play: bool, local: Local, maker: Arc<Mutex<Choice>>, league: Arc<crate::season::League>, name: &str, folder: &str) -> Result<App, String> {
         let practice = if play { Some(Arc::new(House::Practice(Practice::open(m.clone(), folder)?))) } else { None };
         let c = Clock { now: time::now(), pace: m.pace };
         let mut acc = read(&format!("{folder}{}", file(play)))?.unwrap_or_else(|| if play { Real::practice(START, c) } else { Real::new(String::new()) });
@@ -103,10 +103,12 @@ impl Office {
         acc.practice = play;
         if play { acc.mend(START, c) }
         acc.moved(None, c);
-        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), notes: Default::default(), alerts: Default::default(), league: Default::default(), who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), word: Mutex::new(secret()), turns: tokio::sync::Semaphore::new(4), bye: Default::default() }))
+        Ok(Arc::new(Office { m, acc: Mutex::new(acc), run: Default::default(), disk: Mutex::default(), owed: AtomicBool::new(false), eyes: AtomicI64::new(0), practice, maker, name: name.into(), folder: folder.into(), gone: AtomicBool::new(false), players: Mutex::default(), notes: Default::default(), alerts: Default::default(), league, who: Mutex::new("An agent".into()), asks: Mutex::default(), dice: Mutex::default(), us: Default::default(), deals: Mutex::default(), ideas: Mutex::default(), doors: Mutex::default(), local: Mutex::new(local), tickets: Mutex::default(), word: Mutex::new(secret()), turns: tokio::sync::Semaphore::new(4), bye: Default::default() }))
     }
     /// An account with practice money for one agent. It's never anything else, whatever the person's own is.
-    pub fn seat(&self, name: &str, folder: &str, key: String) -> Result<App, String> { Office::desk(self.m.clone(), true, Local { launch: secret(), agent: key }, self.maker.clone(), name, folder) }
+    pub fn seat(&self, name: &str, folder: &str, key: String) -> Result<App, String> { Office::desk(self.m.clone(), true, Local { launch: secret(), agent: key }, self.maker.clone(), self.league.clone(), name, folder) }
+    /// The id of the agent this account belongs to. None: it's the person's own.
+    pub fn agent(&self) -> Option<&str> { self.folder.strip_prefix("agents/")?.strip_suffix('/') }
     /// Whose secret is this? The answer is the only account an agent ever gets to.
     pub fn whose(self: &App, key: &str) -> Option<App> {
         let is = |e: &App| aws_lc_rs::constant_time::verify_slices_are_equal(key.as_bytes(), lock(&e.local).agent.as_bytes()).is_ok();

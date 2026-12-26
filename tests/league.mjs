@@ -1,8 +1,9 @@
 // The AI league against made-up AI services and a made-up exchange. Days go by in seconds, because the league's clock can be moved in a rehearsal.
-// rehearsal.mjs runs these stories with all the others: node tests/rehearsal.mjs league,thinkers,services,midway,waiting
+// rehearsal.mjs runs these stories with all the others: node tests/rehearsal.mjs league,thinkers,services,misfits,midway,waiting. The person's own agents are in hands.mjs.
 import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
 import { exchange } from './pretend_exchange.mjs'; import { minds } from './pretend_minds.mjs';
-const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PY = process.platform === 'win32' ? 'python' : 'python3', sleep = (t) => new Promise((r) => setTimeout(r, t)), HOUR = 36e5, PACE = .02;
+const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PY = process.platform === 'win32' ? 'python' : 'python3', HOUR = 36e5, PACE = .02;
+export const sleep = (t) => new Promise((r) => setTimeout(r, t));
 const TEAMS = { nba: ['Hornets', 'Magic', 'Rockets', 'Jazz', 'Bulls', 'Heat', 'Kings', 'Suns', 'Nets', 'Knicks', 'Lakers', 'Nuggets', 'Celtics', 'Bucks', 'Hawks', 'Spurs'], nhl: ['Rangers', 'Devils', 'Bruins', 'Sabres', 'Kraken', 'Oilers', 'Flames', 'Wild'], nfl: ['Bears', 'Packers', 'Lions', 'Vikings'] };
 const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' }).formatToParts(t).map((p) => [p.type, +p.value]));
 /** An hour of the clock in New York, so many days from now. Everything happens from tomorrow on, so it's the same test at any time of the day. */
@@ -16,11 +17,13 @@ const T = (h) => ({
   sealed(n) { return this.until((s) => s.rounds.length >= n && s.rounds[n - 1].seal); },
   /** What a player did on the last day that had a sheet. */
   last(id) { return this.season?.rounds.at(-1)?.card.answers.find((a) => a.player === id) ?? {}; },
+  /** What one of the person's own handed in on that day. */
+  hand(id) { return this.season?.rounds.at(-1)?.hands?.find((x) => x.answer.player === id); },
 });
-/** The app on its own exchange and its own AI services, with the clock on the first day, a little after noon. */
-export async function open(h, day = 0) {
+/** The app on its own exchange and its own AI services, with the clock on the first day, a little after noon, or at another hour. */
+export async function open(h, day = 0, hour = 12) {
   Object.defineProperty(h, 'env', { configurable: true, get: () => ({ ...process.env, EXCHANGE: `http://127.0.0.1:${h.px}`, MINDS: h.M.url, PACE, PORT: h.port, FOLDER: h.folder }) });
-  h.X = await exchange({ port: h.px, pace: PACE }); h.a = h.X.account(1); h.M = await minds(h.px + 3000); h.args = ['--practice']; h.L = T(h); h.L.set(at(day, 12)); await h.start(); return h;
+  h.X = await exchange({ port: h.px, pace: PACE }); h.a = h.X.account(1); h.M = await minds(h.px + 3000); h.args = ['--practice']; h.L = T(h); h.L.set(at(day, hour)); await h.start(); return h;
 }
 /** So many games that evening. */
 export function night(h, day, n = 4, lg = 'nba') {
@@ -28,34 +31,38 @@ export function night(h, day, n = 4, lg = 'nba') {
   return out;
 }
 /** The list of games is kept for a minute, which here is a second and a bit. */
-const listed = () => sleep(1500);
+export const listed = () => sleep(1500);
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
 /** What the app is called, from the one place that says it. */
 const NAME = /NAME: &str = "(.+?)"/.exec(fs.readFileSync('src/place.rs', 'utf8'))[1].toLowerCase();
 /** docs/LEAGUE.md, by someone who only has the document: the seals, the players of the house and the table, without our program. The app's name can change, so it's nowhere in the file. */
 export function verify(s) {
   if (JSON.stringify(s).toLowerCase().includes(NAME)) return 'the app’s name is in the file';
-  let before = s.id; const money = {};
+  let before = s.id; const money = {}, fits = (x, seal) => { if (sha(before + '\n' + JSON.stringify(x)).toString('hex') !== seal) return false; before = seal; return true; };
   for (const r of s.rounds) {
-    const c = r.card; if (r.seal) { if (sha(before + '\n' + JSON.stringify(c)).toString('hex') !== r.seal) return 'seal of ' + c.day; before = r.seal; }
-    for (const a of c.answers) for (const p of a.picks) {
+    const c = r.card, hands = r.hands ?? []; if (r.seal && !fits(c, r.seal)) return 'seal of ' + c.day;
+    // Whoever handed in later has a seal on top of that one, came in that order, and paid a price of their own for a game that hadn't started.
+    for (const [i, x] of hands.entries()) { const a = x.answer; if (r.seal && !fits(a, x.seal)) return `seal of what ${a.player} handed in on ${c.day}`; if (a.at < (hands[i - 1]?.answer.at ?? c.at) || a.picks.some((p) => c.games.find((g) => g.n === p.game).start <= a.at || (p.side == null) !== !p.bought || p.bought && p.bought.team !== c.games.find((g) => g.n === p.game).sides[p.side].team)) return `what ${a.player} handed in on ${c.day}`; }
+    for (const a of [...c.answers, ...hands.map((x) => x.answer)]) for (const p of a.picks) {
       const g = c.games.find((g) => g.n === p.game), x = r.results.find((x) => x.game === p.game), who = s.players.find((x) => x.id === a.player).kind;
       const rule = { favorite: () => g.sides[0].price === g.sides[1].price ? g.home ?? 0 : +(g.sides[1].price > g.sides[0].price), home: () => g.home, coin: () => sha(`${s.id} ${c.day} ${g.market}`)[0] & 1 }[who]; if (rule && rule() !== p.side) return `${a.player} on ${c.day}`;
-      if (p.side == null || !x) continue; const t = g.sides[p.side]; money[a.player] = (money[a.player] ?? 0) - t.cost + Math.trunc(t.shares * (p.side ? 100 - x.pays : x.pays) / 100);
+      if (p.side == null || !x) continue; const t = p.bought ?? g.sides[p.side]; money[a.player] = (money[a.player] ?? 0) - t.cost + Math.trunc(t.shares * (p.side ? 100 - x.pays : x.pays) / 100);
     }
   }
   return Object.fromEntries(s.players.map((p) => [p.id, s.start + (money[p.id] ?? 0)]));
 }
 /** The most a question could cost, in millionths of a dollar: every byte a token, a little more for what the service adds, and all the room to answer. */
 const most = (x, i = .1, o = .4) => { const size = (t) => Buffer.byteLength(t); return Math.ceil((x.body.messages.reduce((n, m) => n + size(m.content), 0) + 2000) * i + 8000 * o - 1e-6); };
-const usd = (c) => { const [w, d] = (Math.abs(c) / 100).toFixed(2).split('.'); return '$' + w.replace(/\B(?=(\d{3})+$)/g, ',') + (d === '00' ? '' : '.' + d); };
-const run = (h, ...args) => new Promise((r) => { const p = spawn(BIN, args, { env: h.env, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
+export const usd = (c) => { const [w, d] = (Math.abs(c) / 100).toFixed(2).split('.'); return '$' + w.replace(/\B(?=(\d{3})+$)/g, ',') + (d === '00' ? '' : '.' + d); };
+export const run = (h, ...args) => new Promise((r) => { const p = spawn(BIN, args, { env: h.env, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
+/** The few lines of Python in docs/LEAGUE.md, by someone who doesn't trust our program either. */
+export const python = (h, d) => new Promise((r) => { const code = path.join(h.folder, 'check.py'), file = path.join(h.folder, 'for-python.json'); fs.writeFileSync(code, /```python\r?\n([\s\S]*?)```/.exec(fs.readFileSync('docs/LEAGUE.md', 'utf8'))[1]); fs.writeFileSync(file, JSON.stringify(d)); const p = spawn(PY, ['-I', code, file]); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
 /** No key of anyone, in no file, on no page and not in the log. The pretend password store is the only place that has them. */
 async function hidden(h, what) {
   const keys = Object.values(h.M.keys), has = (t) => keys.some((k) => t.includes(k)), bad = fs.readdirSync(h.folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('pretend-vault') && has(fs.readFileSync(path.join(f.parentPath ?? f.path, f.name), 'utf8'))).map((f) => f.name);
   for (const p of ['/', '/league', '/league/add', '/league/season.json', ...['openrouter', 'anthropic', 'openai', 'google', 'other'].map((s) => '/league/add/' + s)]) if (has(await h.html(p))) bad.push(p); if (has(h.log)) bad.push('the log'); h.is(`${what}: every key is in the password store and nowhere else`, !bad.length, bad);
 }
-const over = (h, f = () => 1) => { for (const [slug, m] of Object.entries(h.X.M)) if (m.settle == null) h.X.settle(slug, f(slug)); };
+export const over = (h, f = () => 1) => { for (const [slug, m] of Object.entries(h.X.M)) if (m.settle == null) h.X.settle(slug, f(slug)); };
 
 export const stories = {
   /** A season with the three players that come with the app. No key, no AI, and nothing but the made-up exchange. */
@@ -80,9 +87,7 @@ export const stories = {
     // Someone else goes over the file.
     const file = path.join(h.folder, 'sent.json'), check = async (d) => { fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d)); return run(h, 'league', 'check', file); }; r = await check(await h.html('/league/season.json')); is('league check: it holds together', r.code === 0 && /It holds together: 4 days, 14 games finished/.test(r.o) && Object.values(verify(s)).every((m) => r.o.includes(usd(m))), r);
     for (const [what, f, says] of [['a reason', (d) => { d.rounds[1].card.answers[0].picks[0].why = 'I knew it'; }, /the seal doesn’t fit/], ['a pick', (d) => { const p = d.rounds[0].card.answers[2].picks[0]; p.side = 1 - p.side; }, /the seal doesn’t fit/], ['a day that’s gone', (d) => { d.rounds.splice(1, 1); }, /the seal doesn’t fit/], ['more money to start with', (d) => { d.start = 5e6; }, /starting money/], ['half a file', () => '{"rounds": [', /can’t read that/]]) { const d = JSON.parse(await h.html('/league/season.json')), x = f(d); r = await check(typeof x === 'string' ? x : d); is(`it finds ${what}`, r.code === 1 && says.test(r.o), r); }
-    // The few lines of Python in docs/LEAGUE.md, by someone who doesn't trust our program either.
-    const code = path.join(h.folder, 'check.py'), py = (d) => new Promise((r) => { fs.writeFileSync(file, JSON.stringify(d)); const p = spawn(PY, ['-I', code, file]); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); }); fs.writeFileSync(code, /```python\r?\n([\s\S]*?)```/.exec(fs.readFileSync('docs/LEAGUE.md', 'utf8'))[1]); const sent = JSON.parse(await h.html('/league/season.json'));
-    r = await py(sent); is('the Python in the document gets the same table', r.code === 0 && Object.values(verify(s)).every((m) => r.o.replaceAll(',', '').includes('$' + (m / 100).toFixed(2))), r); sent.rounds[2].card.answers[1].picks[0].why = 'I knew it'; r = await py(sent); is('and sees a changed letter', r.code === 1 && /was changed/.test(r.o), r);
+    const sent = JSON.parse(await h.html('/league/season.json')); r = await python(h, sent); is('the Python in the document gets the same table', r.code === 0 && Object.values(verify(s)).every((m) => r.o.replaceAll(',', '').includes('$' + (m / 100).toFixed(2))), r); sent.rounds[2].card.answers[1].picks[0].why = 'I knew it'; r = await python(h, sent); is('and sees a changed letter', r.code === 1 && /was changed/.test(r.o), r);
     // Letters that move the cursor in a terminal, in a file someone sent.
     const evil = JSON.parse(await h.html('/league/season.json')); evil.players[0].name = '\u001b[2JWinner\u202e'; r = await check(evil); is('a name in someone’s file can’t play with the terminal', r.code === 0 && /Winner/.test(r.o) && !/[\u001b\u202e]/.test(r.o), r); evil.players[0].kind = '\u001b[2Jx'; r = await check(evil); is('nor a word that isn’t one', r.code === 1 && !/\u001b/.test(r.o), r);
     r = await run(h, 'league', 'check', path.join(h.folder, 'nowhere.json')); is('and a file that isn’t there', r.code === 1 && /can’t read/.test(r.o), r); r = await run(h, 'league'); const to = await h.get(r.o.trim().replace(h.site, ''), { cookie: '' }); is('the league command opens it on the league', r.code === 0 && to.status === 303 && to.headers.get('location') === '/league', [r, to.status, to.headers.get('location')]);
@@ -97,7 +102,7 @@ export const stories = {
     for (const k of ['', 'two words', 'sk-or-v1-wrong', 'x'.repeat(600), 'sk\r\nx-evil: 1']) { r = await key(k); is(`${JSON.stringify(k).slice(0, 24)} isn’t kept`, r.s === 400 && !L.desk?.keys?.length && !fs.readdirSync(h.folder).some((f) => f.startsWith('pretend-vault')), r); } is('why, and without repeating it', /OpenRouter didn’t take the key\. The key wasn’t kept/.test((await key('sk-or-v1-wrong')).t));
     fs.writeFileSync(path.join(h.folder, 'vault-is-locked'), ''); r = await key(M.keys.openrouter); is('a locked password store says so', r.s === 400 && /password store didn’t open/.test(r.t) && !L.desk?.keys?.length, r); fs.rmSync(path.join(h.folder, 'vault-is-locked')); r = await key(` ${M.keys.openrouter}\n`); is('a good key is kept', r.s === 200 && r.d.go === '/league/add/openrouter' && L.desk.keys.includes('openrouter'), r);
     t = await h.page('/league/add/openrouter'); is('models with what a day costs, looked up', /Sage 5 pretend\/sage-5\. Usually about .* a day, and never more than 19¢/.test(t) && /Scout \(free\) pretend\/scout:free\. Free\./.test(t) && /Gold pretend\/gold.*Over your daily limit/.test(t), t); t = await h.page('/league/add/openrouter?q=' + encodeURIComponent('SCOUT free')); is('and a search', /Scout/.test(t) && !/Sage/.test(t), t); t = await h.html('/league/add/openrouter?q=' + encodeURIComponent('"><script>alert(3)</script>')) + await h.html('/league/add/openrouter?q=alert'); is('what someone typed and what a service calls a model is only text', t.includes('&lt;script&gt;alert(3)') && t.includes('&lt;img src=x onerror=alert(2)&gt;') && !/<script>alert|<img/.test(t), t.match(/.{60}alert\(.{60}/g));
-    r = await add('gold'); is('one that could pass the limit doesn’t get in', r.s === 400 && /With it, a day could cost up to \$3\.8\d, and your limit is \$1/.test(r.t), r); r = await add('nobody'); is('nor one that isn’t there', r.s === 400 && /doesn’t have that model/.test(r.t), r); for (const m of ['sage-5', 'scout:free', 'poet', 'cheat', 'greedy', 'sleepy', 'bouncer']) { r = await add(m); is(`${m} is in`, r.s === 200, r); }
+    r = await add('gold'); is('one that could pass the limit doesn’t get in', r.s === 400 && /With it, one question to everyone could cost \$3\.8\d, and your limit is \$1 a day/.test(r.t), r); r = await add('nobody'); is('nor one that isn’t there', r.s === 400 && /doesn’t have that model/.test(r.t), r); for (const m of ['sage-5', 'scout:free', 'poet', 'cheat', 'greedy', 'sleepy', 'bouncer']) { r = await add(m); is(`${m} is in`, r.s === 200, r); }
     r = await add('busy'); is('ten is the most', r.s === 400 && /10 players is the most/.test(r.t), r); r = await add('sage-5'); is('and nobody twice', r.s === 400, r); t = await h.page('/league'); is('before it starts: what a day costs, at most', /Usually about [\d.]+¢, and never more than 21¢/.test(t) && /Any of them can lose to the coin/.test(t), t); is('and nothing was asked yet', !M.seen.some((x) => x.body), M.seen.length);
     night(h, 0, 5); await listed(); await h.post('/api/league/start'); await L.until((s) => s.rounds[0]?.card.answers.length >= 8); t = await h.page('/league'); is('while they think, the page says who’s still at it', /They’re picking/.test(t) && /Sleepy Thinking/.test(t), t); r = await h.post('/api/league/leave/poet'); is('nobody comes or goes in the middle', r.s === 400 && /right now/.test(r.t), r); r = await h.post('/api/league/end'); is('and it can’t end there', r.s === 400, r); s = await L.sealed(1);
     const asked = M.seen.filter((x) => x.body), sheets = new Set(asked.map((x) => x.body.messages.at(-1).content)), sheet = JSON.parse([...sheets][0]); is('one question to each, with the same sheet', asked.length === 7 && new Set(asked.map((x) => x.body.model)).size === 7 && sheets.size === 1, asked.map((x) => x.body.model)); is('it has the day and the games, and nothing about the person', Object.keys(sheet).join() === 'day,games' && Object.keys(sheet.games[0]).sort().join() === 'game,sport,starts,teams,title' && Object.keys(sheet.games[0].teams[0]).sort().join() === 'cents,cents_with_fee,home,name,record', sheet);
@@ -135,6 +140,20 @@ export const stories = {
     // The password store is locked at noon, and one key is gone.
     await h.post('/api/league/unkey', { of: 'openai' }); fs.writeFileSync(path.join(h.folder, 'vault-is-locked'), ''); const m = M.seen.length; night(h, 1, 2); await listed(); L.set(at(1, 12)); s = await L.sealed(2); is('locked: no question, no bill, and it’s written down', ['pretend-opus', 'pretend-pro'].every((x) => a(x).came === 'silent' && /password store didn’t open/.test(a(x).note) && a(x).spent === 0) && M.seen.slice(m).every((x) => ['ollama', 'lmstudio'].includes(x.service)) && a('tiny-3b').came === 'in', s.rounds[1].card.answers); is('and the script that isn’t running', /couldn’t reach/i.test(a('my-script').note), a('my-script'));
     fs.rmSync(path.join(h.folder, 'vault-is-locked')); night(h, 2, 2); await listed(); L.set(at(2, 12)); s = await L.sealed(3); is('open again, they’re back, and the one without a key isn’t', a('pretend-opus').came === 'in' && /no key for OpenAI/.test(a('pretend-six').note), a('pretend-six')); await hidden(h, 'the others'); is('the services saw nothing wrong', !M.faults.length, M.faults); is('and a stranger’s check is fine with it', typeof verify(s) === 'object', verify(s)); M.close();
+  },
+  /** Claude says that its own answer doesn't have the shape we asked for: always, only the first time, through OpenRouter, with no room left in the day, and with no time left. */
+  async misfits(h) {
+    await open(h); const is = h.is.bind(h), L = h.L, M = h.M, a = (id) => L.last(id), says = /didn’t answer in the form we asked for/, prices = { in: 4, out: 20 }; let r, s, t; for (const x of ['anthropic', 'openrouter']) await h.post('/api/league/key', { service: x, key: M.keys[x] });
+    for (const [service, model, p] of [['anthropic', 'pretend-misfit', prices], ['anthropic', 'pretend-stumble', prices], ['openrouter', 'anthropic/pretend-stumble']]) { r = await h.post('/api/league/model', { service, model, ...p }); is(`${model} is in`, r.s === 200, r); } t = await h.page('/league'); is('what a day can cost has a second question in it, and never more than the limit', (t.match(/never more than 38¢/g) ?? []).length === 3 && /and never more than \$1\. If/.test(t), t);
+    night(h, 0, 4); await listed(); await h.post('/api/league/start'); s = await L.sealed(1); const day = s.rounds[0].card, paid = (m) => M.bills.filter((b) => b[0] === m).reduce((n, b) => n + b[1], 0) * 1e6, two = [['pretend-misfit', 'pretend-misfit'], ['pretend-stumble', 'pretend-stumble'], ['stumble', 'anthropic/pretend-stumble']];
+    is('always: asked once more and never a third time', M.asked('pretend-misfit').length === 2, M.asked('pretend-misfit').length); is('and half an answer is nobody’s picks', a('pretend-misfit').came === 'silent' && says.test(a('pretend-misfit').note) && !a('pretend-misfit').picks.length, a('pretend-misfit'));
+    is('only the first time: the second answer is the one that counts, and all of it', two.slice(1).every(([id, m]) => M.asked(m).length === 2 && a(id).came === 'in' && a(id).picks.length === 4), day.answers.map((x) => [x.player, x.came, x.note, x.picks.length])); is('both answers are on the bill', two.every(([id, m]) => a(id).spent > 36000 && Math.abs(a(id).spent - paid(m)) <= 2), two.map(([id, m]) => [a(id).spent, paid(m)]));
+    is('the same sheet both times', two.every(([, m]) => new Set(M.asked(m).map((x) => JSON.stringify(x.body))).size === 1)); is('the day adds up', L.desk.days[day.day].spent === day.answers.reduce((n, x) => n + x.spent, 0) && !L.desk.days[day.day].held && !Object.keys(L.desk.stopped).length, L.desk.days); t = await h.page('/league'); is('the page says what happened, in our words', /No picks today Pretend Misfit It didn’t answer in the form we asked for\./.test(t) && !/schema/i.test(t), t);
+    // 19¢ is enough for one question and not for what the first one cost and another.
+    for (const x of ['pretend-misfit', 'stumble']) await h.post('/api/league/leave/' + x); await h.post('/api/league/limit', { usd: .19 }); night(h, 1, 3); await listed(); L.set(at(1, 12)); s = await L.sealed(2); const it = () => a('pretend-stumble'); is('no room in the day: it isn’t asked again', M.asked('pretend-stumble').length === 3 && it().came === 'silent' && says.test(it().note) && it().spent > 18000 && it().spent < 25000 && L.desk.days[s.rounds[1].card.day].spent === it().spent, [M.asked('pretend-stumble').length, it()]);
+    // Ten minutes are twelve seconds here, and the first answer takes more than half of them.
+    await h.post('/api/league/limit', { usd: 1 }); M.slow = 6500; night(h, 2, 2); await listed(); L.set(at(2, 12)); s = await L.sealed(3); is('no time for another one: it isn’t asked either', M.asked('pretend-stumble').length === 4 && it().came === 'silent' && says.test(it().note) && it().spent < 25000, [M.asked('pretend-stumble').length, it()]);
+    await hidden(h, 'the misfits'); is('the services saw nothing wrong', !M.faults.length, M.faults); is('and a stranger’s check is fine with it', typeof verify(s) === 'object', verify(s)); M.close();
   },
   /** The app stops in the middle of a round, and services that break in odd ways. */
   async midway(h) {

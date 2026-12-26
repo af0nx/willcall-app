@@ -3,7 +3,7 @@
 use crate::{exchange::LISTED, place, start::Glance, time as tempo};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::{HashMap, VecDeque}, future::Future, sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicI64, Ordering::Relaxed}}, time::Duration};
+use std::{collections::{BTreeSet, HashMap, VecDeque}, future::Future, sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicI64, Ordering::Relaxed}}, time::Duration};
 use tokio::time::Instant;
 
 /// Anything under this is rounding, not shares or money.
@@ -484,6 +484,28 @@ impl Market {
     async fn best(&self, slug: &str) -> Option<Best> {
         let path = lock(&self.from).get(slug).cloned()?;
         self.fresh.get(&path, self.secs(2.0), || async { Ok(best(&self.list(path.clone()).await?)) }).await.ok()?.get(slug).copied()
+    }
+    /// The best prices of this second for all of these.
+    pub async fn tops(&self, slugs: &[String]) -> Vec<Option<Best>> {
+        let mut set = tokio::task::JoinSet::new();
+        for (i, slug) in slugs.iter().enumerate() { let (m, slug) = (self.clone(), slug.clone()); set.spawn(async move { (i, m.best(&slug).await) }); }
+        let mut l = set.join_all().await;
+        l.sort_by_key(|x| x.0);
+        l.into_iter().map(|x| x.1).collect()
+    }
+    /// What's for sale in all of these at one moment, for someone who buys in several at once. The copies can take a while, so they come first. Then the prices of this second take away what's gone since, and nobody gets a price that was over already. Without those there's nothing.
+    /// Those lists are always asked for again. One that somebody looked at a second ago would still sell at the prices of that second.
+    pub async fn moment(&self, slugs: &[String]) -> Vec<Option<Book>> {
+        let _first: Vec<Eager> = slugs.iter().map(|s| Eager::new(&self.lanes[1], format!("/v1/markets/{s}/book"))).collect();
+        let mut set = tokio::task::JoinSet::new();
+        for (i, slug) in slugs.iter().enumerate() { let (m, slug) = (self.clone(), slug.clone()); set.spawn(async move { (i, m.book(&slug, 5.0).await.ok()) }); }
+        let mut l = set.join_all().await;
+        l.sort_by_key(|x| x.0);
+        let lists: BTreeSet<String> = { let f = lock(&self.from); slugs.iter().filter_map(|s| f.get(s).cloned()).collect() };
+        let mut set = tokio::task::JoinSet::new();
+        for path in lists { let m = self.clone(); set.spawn(async move { m.list(path).await }); }
+        let now: HashMap<String, Best> = set.join_all().await.iter().flatten().flat_map(best).collect();
+        l.into_iter().map(|(i, b)| Some(b?.trim(*now.get(&slugs[i])?))).collect()
     }
     /// The book for someone about to buy or sell: without the prices that are gone since its copy was made.
     pub async fn now(&self, slug: &str, ttl: f64) -> Res<Arc<Book>> {

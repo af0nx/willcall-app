@@ -103,6 +103,10 @@ impl Line {
     pub fn free(&self) -> bool { self.price == (0.0, 0.0) && self.each == 0.0 }
     /// The most one question can cost, in millionths of a dollar. A token is never less than a byte, and services add some words of their own.
     pub fn most(&self, bytes: usize) -> u64 { if self.free() { 0 } else { micro(self.each + ((bytes + 2000) as f64 * self.price.0 + ROOM as f64 * self.price.1) / 1e6) } }
+    /// Claude can say by itself that an answer isn't in the form we asked for. Only then is a player asked again after an answer that costs something, and only once.
+    pub fn again(&self) -> bool { self.json && (self.native() || self.service == "openrouter" && self.model.contains("anthropic/")) }
+    /// The most a day can cost, with that second question in it.
+    pub fn day(&self, bytes: usize) -> u64 { self.most(bytes) * if self.again() { 2 } else { 1 } }
     /// What it usually costs: about 3 bytes to a token, and a short think.
     pub fn usual(&self, bytes: usize) -> u64 { micro(self.each + ((bytes as f64 / 3.0 + 300.0) * self.price.0 + 2500.0 * self.price.1) / 1e6) }
     fn native(&self) -> bool { self.service == "anthropic" }
@@ -111,16 +115,20 @@ impl Line {
 /* ---------- asking ---------- */
 /// Why there's no answer, in our words. What the service wrote stays out of it, because some repeat part of the key.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Fault { Key, Funds, /* full, or too many questions. It didn't do anything */ Busy, /* OpenRouter found nobody who sells it at this price. It didn't do anything either */ Nobody, /* it doesn't have that model */ Gone, Late, Away, /* it ran out of room */ Cut, Refused, Odd(u16) }
+pub enum Fault { Key, Funds, /* full, or too many questions. It didn't do anything */ Busy, /* OpenRouter found nobody who sells it at this price. It didn't do anything either */ Nobody, /* it doesn't have that model */ Gone, Late, Away, /* it ran out of room */ Cut, /* it says itself that its answer isn't in the form we asked for */ Shape, Refused, Odd(u16) }
 impl Fault {
     pub fn says(self, who: &str) -> String { match self {
         Fault::Key => format!("{who} didn’t take the key."), Fault::Funds => format!("The account at {} is out of money.", mid(who)), Fault::Busy => format!("{who} was too busy."), Fault::Nobody => format!("Nobody at {who} offered this model at its price."), Fault::Gone => format!("{who} doesn’t have this model, or not for this key."), Fault::Late => "It didn’t answer in time.".into(),
-        Fault::Away => format!("We couldn’t reach {}.", mid(who)), Fault::Cut => "It ran out of room before it finished.".into(), Fault::Refused => "It didn’t want to play.".into(), Fault::Odd(200) => format!("{who} answered something we can’t read."), Fault::Odd(s) => format!("{who} answered with an error, number {s}."),
+        Fault::Away => format!("We couldn’t reach {}.", mid(who)), Fault::Cut => "It ran out of room before it finished.".into(), Fault::Shape => "It didn’t answer in the form we asked for.".into(), Fault::Refused => "It didn’t want to play.".into(), Fault::Odd(200) => format!("{who} answered something we can’t read."), Fault::Odd(s) => format!("{who} answered with an error, number {s}."),
     } }
 }
 /// What an answer cost. Unsaid: the service may have charged and didn't say, so it counts as the most it can be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Bill { Nothing, Cost(f64), Unsaid }
+impl Bill {
+    /// Together with an answer that was thrown away, in dollars. Unsaid stays unsaid, because what was put aside for it has the first one in it.
+    pub fn and(self, first: f64) -> Bill { match self { Bill::Nothing if first > 0.0 => Bill::Cost(first), Bill::Cost(c) => Bill::Cost(c + first), b => b } }
+}
 
 // Through whatever the computer uses to get out, and straight to what's on this computer.
 fn client(near: bool) -> Client { let b = Client::builder().connect_timeout(Duration::from_secs(10)).redirect(Policy::none()).user_agent(place::AGENT); if near { b.no_proxy() } else { b }.build().expect("could not start") }
@@ -169,6 +177,8 @@ fn body(l: &Line, sheet: &str) -> Value {
     }
     b
 }
+/// Claude's word for an answer that doesn't have the shape we asked for. It comes with a bill and with status 200, and there can be half an answer in it.
+const UNFIT: &str = "schema_enforcement_failed";
 /// What came back, and what it cost. `v`: Null when it isn't JSON.
 fn hear(l: &Line, status: u16, v: &Value) -> (Result<String, Fault>, Bill) {
     let u = &v["usage"];
@@ -189,7 +199,15 @@ fn hear(l: &Line, status: u16, v: &Value) -> (Result<String, Fault>, Bill) {
     let parts = |v: &Value| v.as_array().map(|l| l.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("\n"));
     let (text, end) = if l.native() { (parts(&v["content"]), v["stop_reason"].as_str()) } else { let m = &c["message"]["content"]; (m.as_str().map(String::from).or_else(|| parts(m)), c["finish_reason"].as_str()) };
     let text = text.filter(|t| !t.trim().is_empty());
-    (match (text, end) { (_, Some("refusal" | "content_filter")) => Err(Fault::Refused), (None, _) if c["message"]["refusal"].is_string() => Err(Fault::Refused), (None, Some("max_tokens" | "length")) => Err(Fault::Cut), (Some(t), _) => Ok(t), _ => Err(Fault::Odd(200)) }, bill)
+    // OpenRouter has its own words for the end, and next to them the model's.
+    let end = c["native_finish_reason"].as_str().filter(|x| *x == UNFIT).or(end);
+    (match (text, end) {
+        // Nobody reads what's in one of these. A first try inside it could pass for the last word.
+        (_, Some(UNFIT)) => Err(Fault::Shape), (_, Some("max_tokens" | "length" | "model_context_window_exceeded")) => Err(Fault::Cut),
+        (_, Some("refusal" | "content_filter")) => Err(Fault::Refused), (None, _) if c["message"]["refusal"].is_string() => Err(Fault::Refused),
+        // Claude's is whole only when it says that it's done. Not everyone who answers like OpenAI says how it ended.
+        (Some(t), e) if !l.native() || e == Some("end_turn") => Ok(t), _ => Err(Fault::Odd(200)),
+    }, bill)
 }
 /// Ask once. If the connection breaks or it takes too long, it may still have been charged, and the bill says so.
 pub async fn ask(l: &Line, key: Option<&Secret>, sheet: &str, wait: Duration) -> (Result<String, Fault>, Bill) {
@@ -273,6 +291,29 @@ mod tests {
         assert_eq!(hear(&l, 200, &secret), (Err(Fault::Key), Bill::Unsaid));
         assert_eq!(hear(&l, 200, &json!({ "choices": [{ "message": { "content": "" }, "finish_reason": "length" }], "usage": { "cost": 0.16 } })), (Err(Fault::Cut), Bill::Cost(0.16)));
         assert_eq!(hear(&l, 200, &Value::Null).0, Err(Fault::Odd(200)));
+    }
+    #[test]
+    fn half_an_answer_is_thrown_away_and_paid_for() {
+        // A whole object with picks in it, and then one that stops in the middle: whoever reads this finds picks.
+        const HALF: &str = r#"{"picks":[{"game":1,"team":"Hornets","chance":47,"why":"A first try."}]} {"picks":[{"game":1,"team":"Mag"#;
+        assert!(league::read(HALF, &league::example()).is_some_and(|l| l.len() == 1));
+        let (a, bill) = (line("anthropic", (4.0, 20.0)), json!({ "input_tokens": 1000, "output_tokens": 500 }));
+        let end = |l: &Line, content: Value, stop: &str| hear(l, 200, &json!({ "content": content, "stop_reason": stop, "usage": bill }));
+        let half = json!([{ "type": "thinking", "thinking": "hm" }, { "type": "text", "text": HALF }]);
+        for c in [half.clone(), json!([])] { assert_eq!(end(&a, c, UNFIT), (Err(Fault::Shape), Bill::Cost(0.014))) }
+        for (stop, f) in [("max_tokens", Fault::Cut), ("model_context_window_exceeded", Fault::Cut), ("refusal", Fault::Refused), ("pause_turn", Fault::Odd(200)), ("something new", Fault::Odd(200))] { assert_eq!(end(&a, half.clone(), stop), (Err(f), Bill::Cost(0.014)), "{stop}") }
+        assert!(end(&a, half, "end_turn").0.is_ok());
+        // Through OpenRouter, whatever it calls that itself, and from the others.
+        let o = |l: &Line, c: Value| hear(l, 200, &json!({ "choices": [c], "usage": { "cost": 0.02 } })).0;
+        let or = Line { model: "anthropic/claude-x".into(), ..line("openrouter", (4.0, 20.0)) };
+        for its in ["stop", "length", "error"] { assert_eq!(o(&or, json!({ "message": { "content": HALF }, "finish_reason": its, "native_finish_reason": UNFIT })), Err(Fault::Shape), "{its}") }
+        assert_eq!(o(&line("ollama", (0.0, 0.0)), json!({ "message": { "content": HALF }, "finish_reason": "length" })), Err(Fault::Cut));
+        for c in [json!({ "message": { "content": "hi" } }), json!({ "message": { "content": "hi" }, "finish_reason": "stop", "native_finish_reason": "end_turn" })] { assert_eq!(o(&or, c), Ok("hi".into())) }
+        // Only Claude has a second question in its day, and only when it was asked for a shape.
+        assert!(a.again() && or.again() && a.day(5200) == 2 * a.most(5200) && !Line { json: false, ..a.clone() }.again());
+        for s in ["openrouter", "openai", "google", "other"] { let l = line(s, (4.0, 20.0)); assert!(!l.again() && l.day(5200) == l.most(5200), "{s}") }
+        assert_eq!([Bill::Nothing, Bill::Cost(0.5), Bill::Unsaid].map(|b| b.and(0.25)), [Bill::Cost(0.25), Bill::Cost(0.75), Bill::Unsaid]);
+        assert_eq!((Bill::Nothing.and(0.0), Fault::Shape.says("Anthropic")), (Bill::Nothing, "It didn’t answer in the form we asked for.".into()));
     }
     #[test]
     fn a_key_has_a_place_of_its_own_for_each_address() {

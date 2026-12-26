@@ -8,6 +8,7 @@ mod cards;
 mod door;
 mod exchange;
 mod faces;
+mod hand;
 mod house;
 mod how;
 mod lab;

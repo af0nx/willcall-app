@@ -20,10 +20,14 @@ pub const TIMES: [u32; 5] = [600, 720, 840, 960, 1080];
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Purse { pub spent: u64, #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] held: BTreeMap<String, u64> }
 impl Purse { pub fn all(&self) -> u64 { self.spent + self.held.values().sum::<u64>() } }
+/// Which of the person's own agents a player is: a program that's connected to the app, by what it calls itself, or the one with this account under Your agents.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Who { Program(String), Seat(String) }
 /// The season, which anyone may see, and next to it what only this computer needs. There's no key in here.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Desk { v: u32, pub season: Season, #[serde(default)] pub paused: bool, /* the most a day may cost */ pub limit: u64, /* whom to ask for each player */ #[serde(default)] pub lines: BTreeMap<String, Line>, /* players we don't ask anymore, and why */ #[serde(default)] pub stopped: BTreeMap<String, String>, /* by day */ #[serde(default)] pub days: BTreeMap<String, Purse>, /* the services, or addresses, that have a key in the password store */ #[serde(default)] pub keys: BTreeSet<String> }
-impl Default for Desk { fn default() -> Self { Desk { v: 1, season: Season::new(secret()[..12].into()), paused: false, limit: 1_000_000, lines: BTreeMap::new(), stopped: BTreeMap::new(), days: BTreeMap::new(), keys: BTreeSet::new() } } }
+pub struct Desk { v: u32, pub season: Season, #[serde(default)] pub paused: bool, /* the most a day may cost */ pub limit: u64, /* whom to ask for each player */ #[serde(default)] pub lines: BTreeMap<String, Line>, /* players we don't ask anymore, and why */ #[serde(default)] pub stopped: BTreeMap<String, String>, /* by day */ #[serde(default)] pub days: BTreeMap<String, Purse>, /* the services, or addresses, that have a key in the password store */ #[serde(default)] pub keys: BTreeSet<String>, /* the players that hand in by themselves, and who they are */ #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub agents: BTreeMap<String, Who>, /* programs that connected to the app, by what they call themselves */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub seen: Vec<String> }
+impl Default for Desk { fn default() -> Self { Desk { v: 1, season: Season::new(secret()[..12].into()), paused: false, limit: 1_000_000, lines: BTreeMap::new(), stopped: BTreeMap::new(), days: BTreeMap::new(), keys: BTreeSet::new(), agents: BTreeMap::new(), seen: vec![] } } }
 /// Real money in words: 1.2¢, 19¢, $1.20. It's rounded up, because it's what someone pays.
 pub fn cost(m: u64) -> String { let c = m as f64 / 10_000.0; if m == 0 { "nothing".into() } else if c < 0.1 { "under 0.1¢".into() } else if c <= 9.9 { format!("{}¢", (c * 10.0 - 1e-6).ceil() / 10.0) } else if c <= 99.0 { format!("{}¢", (c - 1e-6).ceil()) } else { money((c - 1e-6).ceil() / 100.0) } }
 
@@ -31,8 +35,9 @@ impl Desk {
     /// Answers are still coming.
     pub fn open(&self) -> bool { self.season.last().is_some_and(|r| r.seal.is_empty()) }
     fn asked(&self) -> impl Iterator<Item = &Line> { self.season.playing().filter(|p| !self.stopped.contains_key(&p.id)).filter_map(|p| self.lines.get(&p.id)) }
-    /// The most a day can cost with these players, and what it usually does.
+    /// What a day has to have room for with these players, the most it can cost, and what it usually does.
     pub fn most(&self) -> u64 { self.asked().map(|l| l.most(TYPICAL)).sum() }
+    pub fn worst(&self) -> u64 { self.asked().map(|l| l.day(TYPICAL)).sum::<u64>().min(self.limit) }
     pub fn usual(&self) -> u64 { self.asked().map(|l| l.usual(TYPICAL)).sum() }
     pub fn spent(&self) -> u64 { self.days.values().map(Purse::all).sum() }
     /// Put the most a question can cost aside. False: with it the day could pass its limit, so it isn't asked.
@@ -41,6 +46,15 @@ impl Desk {
         let p = self.days.entry(day.into()).or_default();
         if p.all() + most > self.limit { return false }
         p.held.insert(id.into(), most);
+        true
+    }
+    /// Room for a second question to the same player. What its first answer cost stays in what's put aside, so the day still adds up if the app stops here. False: the day could pass its limit, or that bill was too high already.
+    fn hold_more(&mut self, day: &str, id: &str, first: u64, most: u64) -> bool {
+        if first + most == 0 { return true }
+        let p = self.days.entry(day.into()).or_default();
+        let was = p.held.get(id).copied().unwrap_or(0);
+        if first > was || p.all() - was + first + most > self.limit { return false }
+        p.held.insert(id.into(), first + most);
         true
     }
     /// The bill takes the place of what was put aside. One that nobody can tell us counts as the most it can be, and one over that ends the questions to this player.
@@ -66,9 +80,10 @@ impl Desk {
     /// Everything that's on disk before anyone is asked: the sheet, what the house picks, and the most that each question can cost. It says whom to ask.
     fn deal(&mut self, card: Card, bytes: usize) -> Vec<(String, Line)> {
         let (day, at, games, mut ask) = (card.day.clone(), card.at, card.games.clone(), vec![]);
-        let l: Vec<(Player, bool)> = self.season.playing().map(|p| (p.clone(), self.season.rich(&p.id, games.len()))).collect();
+        // The person's own agents come for the sheet themselves, and hand in when they're ready.
+        let l: Vec<(Player, bool)> = self.season.playing().filter(|p| p.kind != Kind::Agent).map(|p| (p.clone(), self.season.rich(&p.id, games.len()))).collect();
         for p in &mut self.season.players { if p.from.is_empty() { p.from = day.clone() } }
-        self.season.rounds.push(Round { card, seal: String::new(), results: vec![] });
+        self.season.rounds.push(Round { card, seal: String::new(), hands: vec![], results: vec![] });
         for (p, rich) in l {
             let line = self.lines.get(&p.id).cloned();
             let (came, note, picks) = if !rich { (Came::Broke, "Out of made-up money.".into(), vec![]) }
@@ -94,25 +109,31 @@ impl Desk {
         };
         r.card.answers.push(Answer { player: id.into(), at, came, note, picks, spent });
     }
-    /// Players come and go between sheets, so everyone who plays a day has the same one.
-    fn still(&self) -> Result<(), String> { if self.season.ended.is_some() { Err("This league is over. Start a new one first.".into()) } else if self.open() { Err("They’re answering today’s sheet right now. Try again in a few minutes.".into()) } else { Ok(()) } }
+    /// Players come and go between sheets, so everyone who plays a day has the same one. `own`: one of the person's own can always come and go, because nobody asks it.
+    fn still(&self, own: bool) -> Result<(), String> { if self.season.ended.is_some() { Err("This league is over. Start a new one first.".into()) } else if !own && self.open() { Err("They’re answering today’s sheet right now. Try again in a few minutes.".into()) } else { Ok(()) } }
+    fn room(&self) -> Result<(), String> { if self.season.playing().count() >= SEATS { Err(format!("{SEATS} players is the most. Take one out first.")) } else { Ok(()) } }
+    /// A name nobody has yet, and one to go in an address.
+    fn free(&self, name: &str) -> (String, String) {
+        let (l, name) = (&self.season.players, league::trim(name, 40));
+        let name = std::iter::once(name.clone()).chain((2..).map(|i| format!("{name} ({i})"))).find(|n| !l.iter().any(|p| p.name.to_lowercase() == n.to_lowercase())).unwrap_or_default();
+        let id = plain(&name, |x| l.iter().any(|p| p.id == x) || league::HOUSE.iter().any(|h| h.1 == x));
+        (name, id)
+    }
     /// One more. Whoever was here before comes back with the same results, so nobody gets rid of a bad week that way.
     fn join(&mut self, name: &str, kind: Kind, line: Option<Line>) -> Result<String, String> {
-        self.still()?;
-        if self.season.playing().count() >= SEATS { return Err(format!("{SEATS} players is the most. Take one out first.")) }
+        self.still(false)?;
+        self.room()?;
         let with = self.most() + line.as_ref().map_or(0, |l| l.most(TYPICAL));
-        if with > self.limit && line.as_ref().is_some_and(|l| !l.free()) { return Err(format!("With it, a day could cost up to {}, and your limit is {}. Pick a cheaper one, or raise the limit first.", cost(with), cost(self.limit))) }
+        if with > self.limit && line.as_ref().is_some_and(|l| !l.free()) { return Err(format!("With it, one question to everyone could cost {}, and your limit is {} a day. Pick a cheaper one, or raise the limit first.", cost(with), cost(self.limit))) }
         let same = |p: &Player| p.kind == kind && (kind != Kind::Model || self.lines.get(&p.id).zip(line.as_ref()).is_some_and(|(a, b)| a.service == b.service && a.base == b.base && a.model == b.model));
         let id = match self.season.players.iter().position(same) {
             Some(i) if self.season.players[i].left.is_none() => return Err(format!("{} is in already.", self.season.players[i].name)),
             Some(i) => { self.season.players[i].left = None; self.season.players[i].id.clone() }
             None if kind != Kind::Model => { let p = league::seat(kind); let id = p.id.clone(); self.season.players.push(p); id }
             None => {
-                let (l, name) = (&mut self.season.players, league::trim(name, 40));
-                let name = std::iter::once(name.clone()).chain((2..).map(|i| format!("{name} ({i})"))).find(|n| !l.iter().any(|p| p.name.to_lowercase() == n.to_lowercase())).unwrap_or_default();
-                let id = plain(&name, |x| l.iter().any(|p| p.id == x) || league::HOUSE.iter().any(|h| h.1 == x));
+                let (name, id) = self.free(name);
                 let (model, service) = line.as_ref().map_or(Default::default(), |x| (x.model.clone(), brains::service(&x.service).map_or("", |s| s.name).to_string()));
-                l.push(Player { id: id.clone(), name, kind, model, service, from: String::new(), left: None });
+                self.season.players.push(Player { id: id.clone(), name, kind, model, service, from: String::new(), left: None });
                 id
             }
         };
@@ -120,23 +141,54 @@ impl Desk {
         if let Some(l) = line { self.lines.insert(id.clone(), l); }
         Ok(id)
     }
-    fn leave(&mut self, id: &str, now: i64) -> Result<String, String> {
-        self.still()?;
-        if self.season.on() && self.season.playing().count() <= 2 { return Err("A league needs two players. You can pause it, or end the season.".into()) }
-        let played = self.season.rounds.iter().any(|r| r.card.answers.iter().any(|a| a.player == id));
-        let p = self.season.players.iter_mut().find(|p| p.id == id && p.left.is_none()).ok_or("That player isn’t here anymore.")?;
-        let name = p.name.clone();
-        p.left = Some(league::day(time::et(now).n));
-        if !played { self.season.players.retain(|p| p.id != id); self.lines.remove(id); }
+    /// Which player this agent is, if it was ever one.
+    pub fn whose(&self, who: &Who) -> Option<&Player> { let id = self.agents.iter().find(|x| x.1 == who)?.0; self.season.players.iter().find(|p| p.id == *id) }
+    /// One of the person's own comes in, or comes back. With a game left on today's sheet, today counts.
+    fn enroll(&mut self, who: Who, name: &str, now: i64) -> Result<String, String> {
+        self.still(true)?;
+        let had = self.whose(&who).map(|p| (p.id.clone(), p.name.clone(), p.left.is_some()));
+        if let Some((_, name, false)) = &had { return Err(format!("{name} is in already.")) }
+        self.room()?;
+        let id = match had {
+            Some((id, ..)) => { for p in &mut self.season.players { if p.id == id { p.left = None } } id }
+            None => {
+                let (name, id) = self.free(name);
+                let from = self.season.last().filter(|r| r.card.day == league::day(time::et(now).n) && r.shut() > now).map_or(String::new(), |r| r.card.day.clone());
+                self.season.players.push(Player { id: id.clone(), name, kind: Kind::Agent, model: String::new(), service: String::new(), from, left: None });
+                id
+            }
+        };
+        self.season.ai_league = 2;
+        self.agents.insert(id.clone(), who);
+        Ok(id)
+    }
+    /// Out of the league from today on. Whoever played stays in the table, and whoever never did is gone.
+    fn out(&mut self, id: &str, now: i64) {
+        if self.season.rounds.iter().any(|r| r.answer(id).is_some()) { for p in &mut self.season.players { if p.id == id && p.left.is_none() { p.left = Some(league::day(time::et(now).n)) } } }
+        else { self.season.players.retain(|p| p.id != id); self.lines.remove(id); self.agents.remove(id); }
         self.stopped.remove(id);
+    }
+    fn leave(&mut self, id: &str, now: i64) -> Result<String, String> {
+        self.still(self.agents.contains_key(id))?;
+        if self.season.on() && self.season.playing().count() <= 2 { return Err("A league needs two players. You can pause it, or end the season.".into()) }
+        let name = self.season.playing().find(|p| p.id == id).ok_or("That player isn’t here anymore.")?.name.clone();
+        self.out(id, now);
         Ok(name)
+    }
+    /// Its account under Your agents is gone, and a new one can get the same name. That one is somebody else, so nothing of this one is passed on.
+    fn gone(&mut self, seat: &str, now: i64) {
+        let Some(id) = self.whose(&Who::Seat(seat.into())).map(|p| p.id.clone()) else { return };
+        if self.season.ended.is_none() { self.out(&id, now) }
+        self.agents.remove(&id);
     }
     /// The same players again, from the first day. What today has cost still counts for today's limit.
     fn again(&self, today: &str) -> Desk {
-        let mut d = Desk { limit: self.limit, days: self.days.iter().filter(|x| x.0 == today).map(|(d, p)| (d.clone(), p.clone())).collect(), keys: self.keys.clone(), lines: self.lines.clone(), ..Desk::default() };
+        let mut d = Desk { limit: self.limit, days: self.days.iter().filter(|x| x.0 == today).map(|(d, p)| (d.clone(), p.clone())).collect(), keys: self.keys.clone(), lines: self.lines.clone(), agents: self.agents.clone(), seen: self.seen.clone(), ..Desk::default() };
         (d.season.time, d.season.sports) = (self.season.time, self.season.sports.clone());
-        d.season.players = self.season.playing().map(|p| Player { from: String::new(), ..p.clone() }).collect();
+        d.season.players = self.season.playing().filter(|p| p.kind != Kind::Agent || self.agents.contains_key(&p.id)).map(|p| Player { from: String::new(), ..p.clone() }).collect();
+        if d.season.players.iter().any(|p| p.kind == Kind::Agent) { d.season.ai_league = 2 }
         d.lines.retain(|id, _| d.season.players.iter().any(|p| p.id == *id));
+        d.agents.retain(|id, _| d.season.players.iter().any(|p| p.id == *id));
         d
     }
 }
@@ -144,9 +196,9 @@ impl Desk {
 fn pause(hours: i64) -> f64 { match hours { ..12 => 120.0, 12..72 => 1800.0, _ => 21_600.0 } }
 
 /* ---------- the league that's open ---------- */
-/// What isn't worth writing down. `tried`: the day we couldn't make a sheet, since when, and why. `away`: all the days like that. `rest`: the days before this one went by while it was paused.
+/// What isn't worth writing down. `tried`: the day we couldn't make a sheet, since when, and why. `away`: all the days like that. `rest`: the days before this one went by while it was paused. `met`: programs we wrote down since the app opened.
 #[derive(Default)]
-struct Live { tried: Option<(i64, i64, &'static str)>, next: i64, away: BTreeSet<i64>, rest: i64, asked: HashMap<String, i64>, dice: HashMap<String, (String, Arc<Vec<f64>>)> }
+struct Live { met: usize, tried: Option<(i64, i64, &'static str)>, next: i64, away: BTreeSet<i64>, rest: i64, asked: HashMap<String, i64>, dice: HashMap<String, (String, Arc<Vec<f64>>)> }
 #[derive(Default)]
 pub struct League { desk: Mutex<Desk>, live: Mutex<Live>, lists: Cache<Vec<Model>>, wake: tokio::sync::Notify }
 /// The league's own clock. In a rehearsal, a file in its folder can move it to another day.
@@ -160,20 +212,27 @@ fn ms(e: &App, secs: f64) -> i64 { e.m.secs(secs).as_millis() as i64 }
 impl League {
     pub fn load(&self) -> Result<(), String> {
         let Some(d) = read::<Desk>(FILE)? else { return Ok(()) };
-        if d.v > 1 || d.season.ai_league > 1 { return Err(format!("{}: {LATER}", place::folder().join(FILE).display())) }
+        if d.v > 1 || d.season.ai_league > 2 { return Err(format!("{}: {LATER}", place::folder().join(FILE).display())) }
         *lock(&self.desk) = d;
         Ok(())
     }
     /// Draw from it, without a copy.
     pub fn see<T>(&self, f: impl FnOnce(&Desk) -> T) -> T { f(&lock(&self.desk)) }
     /// On disk first. When that doesn't work, nothing changed.
-    fn change<T>(&self, f: impl FnOnce(&mut Desk) -> Result<T, String>) -> Result<T, String> {
+    pub fn change<T>(&self, f: impl FnOnce(&mut Desk) -> Result<T, String>) -> Result<T, String> {
         let mut d = lock(&self.desk);
         let mut new = d.clone();
         let out = f(&mut new)?;
         if new != *d { tokio::task::block_in_place(|| write(FILE, &serde_json::to_vec(&new).unwrap_or_default())).map_err(|_| "We couldn’t write that to disk, so nothing changed.")?; *d = new }
         Ok(out)
     }
+    /// A program introduced itself. The page offers the ones that did, so nobody has to type a name. It's only what they say, so there's a limit to how many are kept, and to how many new ones are written down each time the app is open.
+    pub fn hello(&self, name: &str) {
+        if self.see(|d| d.seen.iter().any(|x| x == name)) { return }
+        { let mut l = lock(&self.live); if l.met >= 24 { return } l.met += 1 }
+        let _ = self.change(|d| { d.seen.push(name.into()); if d.seen.len() > 12 { d.seen.remove(0); } Ok(()) });
+    }
+    pub fn gone(&self, seat: &str) { let _ = self.change(|d| { d.gone(seat, now()); Ok(()) }); }
     /// Why today's sheet isn't here yet, when there's something wrong.
     pub fn stuck(&self) -> Option<&'static str> { lock(&self.live).tried.filter(|t| t.0 == time::et(now()).n).map(|t| t.2) }
     /// How much of a player's results luck could explain. Chance only plays again when another bet ends.
@@ -276,19 +335,28 @@ async fn round(e: &App) -> Result<(), &'static str> {
     Ok(())
 }
 async fn one(e: &App, day: &str, id: &str, line: &Line, sheet: &str, until: i64) {
-    let (said, bill) = question(e, line, sheet, until).await;
+    let (said, bill) = question(e, day, id, line, sheet, until).await;
     let _ = e.league.change(|d| { d.enter(day, id, now(), said, bill); Ok(()) });
 }
-/// The question itself. Only a service that said no before it did anything is asked a second time.
-async fn question(e: &App, l: &Line, sheet: &str, until: i64) -> (Result<String, String>, Bill) {
+/// The question itself. There's a second one only when the service said no before it did anything, or when Claude says that its answer isn't in the form we asked for. Never a third.
+async fn question(e: &App, day: &str, id: &str, l: &Line, sheet: &str, until: i64) -> (Result<String, String>, Bill) {
     let key = if l.keyed { match brains::key(&l.service, &l.at()).await { Ok(Some(k)) => Some(k), Ok(None) => return (Err(format!("There’s no key for {} on this computer.", brains::mid(l.who()))), Bill::Nothing), Err(_) => return (Err("This computer’s password store didn’t open.".into()), Bill::Nothing) } } else { None };
+    // What an answer that was thrown away cost, in dollars.
+    let mut first = 0.0;
     for last in [false, true] {
-        let Ok(left) = u64::try_from(until - now()) else { break };
+        let t = now();
+        let Ok(left) = u64::try_from(until - t) else { break };
         let (r, bill) = brains::ask(l, key.as_ref(), sheet, Duration::from_millis(left)).await;
         if matches!(r, Err(Fault::Busy | Fault::Nobody)) && bill == Bill::Nothing && !last { tokio::time::sleep(e.m.secs(20.0)).await; continue }
-        return (r.map_err(|f| f.says(l.who())), bill)
+        // Only with as much time left as this one took, or the second one would be paid for and come too late.
+        if r == Err(Fault::Shape) && l.again() && !last && until - now() > now() - t {
+            let most = l.most(sheet.len() + ASK.len());
+            let had = match bill { Bill::Nothing => 0, Bill::Cost(c) => micro(c), Bill::Unsaid => most };
+            if e.league.change(|d| Ok(d.hold_more(day, id, had, most))) == Ok(true) { first = had as f64 / 1e6; continue }
+        }
+        return (r.map_err(|f| f.says(l.who())), bill.and(first))
     }
-    (Err(Fault::Late.says("")), Bill::Nothing)
+    (Err(Fault::Late.says("")), Bill::Nothing.and(first))
 }
 /// What OpenRouter's models cost today. When it doesn't say, the old price stands, and the question itself forbids a higher one.
 async fn renew(e: &App) {
@@ -315,6 +383,15 @@ async fn house(State(e): St, _: Press, Path(id): Path<String>) -> Out {
     let h = league::HOUSE.iter().find(|h| h.1 == id).ok_or_else(|| no("We don’t have that player."))?;
     e.league.change(|d| d.join(h.2, h.0, None))?;
     say(format!("{} is in.", h.2))
+}
+/// One of the person's own: a program that said hello, or an agent with an account. From there on it's up to them: they ask it, and it hands in.
+async fn agent(State(e): St, _: Press, Json(who): Json<Who>) -> Out {
+    let name = match &who {
+        Who::Program(n) => e.league.see(|d| d.seen.contains(n) || d.whose(&who).is_some()).then(|| n.clone()),
+        Who::Seat(id) => lock(&e.players).find(id).map(|x| x.0.name),
+    }.ok_or_else(|| no("That agent isn’t connected anymore."))?;
+    let id = e.league.change(|d| d.enroll(who, &name, now()))?;
+    go(&format!("/league/who/{id}"))
 }
 async fn leave(State(e): St, _: Press, Path(id): Path<String>) -> Out { say(format!("{} is out.", e.league.change(|d| d.leave(&id, now()))?)) }
 #[derive(Deserialize)]
@@ -375,7 +452,7 @@ async fn tryout(e: &App, line: &Line) -> Result<(), String> {
     let sheet = league::sheet(&day, &games);
     let most = line.most(sheet.len() + ASK.len());
     if !e.league.change(|d| Ok(d.hold(&day, "tryout", most)))? { return Err(format!("Trying it could cost {}, and that would pass your limit for today.", cost(most))) }
-    let (said, bill) = question(e, line, &sheet, t + 15_000).await;
+    let (said, bill) = question(e, &day, "tryout", line, &sheet, t + 15_000).await;
     e.league.change(|d| { d.paid(&day, "tryout", bill); d.stopped.remove("tryout"); Ok(()) })?;
     match said {
         Err(why) if why != Fault::Late.says("") => Err(format!("We sent it a made-up sheet, and it didn’t work. {why} It isn’t in the league.")),
@@ -407,7 +484,7 @@ async fn hold(State(e): St, _: Press) -> Out { e.league.change(|d| { d.paused = 
 async fn on(State(e): St, _: Press) -> Out { if e.league.change(|d| Ok(std::mem::replace(&mut d.paused, false)))? { lock(&e.league.live).rest = time::et(now()).n } e.league.wake.notify_one(); say("It goes on.") }
 async fn once_more(State(e): St, _: Press, Path(id): Path<String>) -> Out { e.league.change(|d| d.stopped.remove(&id).map(|_| ()).ok_or("We didn’t stop asking that one.".into()))?; say("We ask it again from the next sheet on.") }
 async fn end(State(e): St, _: Press) -> Out {
-    e.league.change(|d| { if !d.season.on() { return Err("No league is running.".into()) } d.still()?; d.season.ended = Some(now()); Ok(()) })?;
+    e.league.change(|d| { if !d.season.on() { return Err("No league is running.".into()) } d.still(false)?; d.season.ended = Some(now()); Ok(()) })?;
     say("The season is over. Games that haven’t ended still count.")
 }
 /// The old season stays in the folder, in a file of its own.
@@ -421,7 +498,7 @@ async fn new(State(e): St, _: Press) -> Out {
     go("/league")
 }
 pub fn routes() -> Router<App> {
-    Router::new().route("/api/league/start", post(begin)).route("/api/league/house/{id}", post(house)).route("/api/league/leave/{id}", post(leave)).route("/api/league/key", post(key)).route("/api/league/unkey", post(unkey))
+    Router::new().route("/api/league/start", post(begin)).route("/api/league/house/{id}", post(house)).route("/api/league/agent", post(agent)).route("/api/league/leave/{id}", post(leave)).route("/api/league/key", post(key)).route("/api/league/unkey", post(unkey))
         .route("/api/league/model", post(model)).route("/api/league/other", post(other)).route("/api/league/limit", post(limit)).route("/api/league/when", post(when)).route("/api/league/sport/{id}", post(sport))
         .route("/api/league/pause", post(hold)).route("/api/league/on", post(on)).route("/api/league/again/{id}", post(once_more)).route("/api/league/end", post(end)).route("/api/league/new", post(new)).merge(crate::table::routes())
 }
@@ -449,6 +526,36 @@ mod tests {
         assert_eq!((d.days["2026-12-25"].clone(), came(&d, "dear").spent, came(&d, "dear").picks.len()), (Purse { spent: 50_000, held: BTreeMap::new() }, 50_000, 1));
         // The next one would fit now, and one that could cost more than what's left doesn't.
         assert!(d.hold("2026-12-25", "x", 140_000) && !d.hold("2026-12-25", "y", 1) && d.hold("2026-12-25", "free", 0) && d.hold("2026-12-26", "y", 190_000));
+    }
+    #[test]
+    fn a_second_question_only_goes_out_when_the_day_has_room_for_it() {
+        const DAY: &str = "2026-12-25";
+        // One answer that cost 5¢ was thrown away, and another can cost 18.88¢.
+        let after = |limit: u64, first: u64| { let mut d = Desk { limit, ..desk() }; d.deal(card(DAY), TYPICAL); let ok = d.hold_more(DAY, "dear", first, 188_800); (d, ok) };
+        let (d, ok) = after(243_520, 50_000);
+        assert!(ok && d.days[DAY].all() == 50_000 + 188_800 + 4_720);
+        // A cent less, and it isn't asked. Everything stays the way it was.
+        let (less, ok) = after(243_519, 50_000);
+        assert!(!ok && less.days[DAY].all() == 188_800 + 4_720);
+        // A first bill that was too high already ends the questions.
+        assert!(!after(1_000_000, 188_801).1);
+        // Both are on the bill, and together they aren't over the most.
+        let mut both = d.clone();
+        both.enter(DAY, "dear", 200, Ok(OK.into()), Bill::Cost(0.06).and(0.05));
+        assert!(came(&both, "dear").spent == 110_000 && both.stopped.is_empty() && both.days[DAY].spent == 110_000);
+        // Nobody knows what the second one cost, and the app stopped before anyone could say.
+        let mut lost = d.clone();
+        lost.enter(DAY, "dear", 200, Err("x".into()), Bill::Unsaid.and(0.05));
+        let mut crash = d;
+        crash.mend(900);
+        assert!(came(&lost, "dear").spent == 238_800 && came(&crash, "dear").spent == 238_800 && league::check(&crash.season) == Ok(()));
+        // Free is free, and leaves no trace. One that sent a bill all the same isn't.
+        let mut free = Desk::default();
+        assert!(free.hold_more(DAY, "x", 0, 0) && free.days.is_empty() && !free.hold_more(DAY, "x", 5, 0));
+        // What the page promises has the second question in it, and never more than the limit.
+        let mut d = Desk::default();
+        d.join("Claude", Kind::Model, Some(Line { service: "anthropic".into(), ..line("claude-x", (4.0, 20.0)) })).unwrap();
+        assert_eq!((d.most(), d.worst(), Desk { limit: 300_000, ..d.clone() }.worst()), (188_800, 377_600, 300_000));
     }
     #[test]
     fn a_bill_nobody_knows_counts_as_the_most_and_one_over_it_ends_the_questions() {
@@ -510,6 +617,102 @@ mod tests {
         d.days = BTreeMap::from([("2026-12-24".into(), Purse { spent: 5, ..Purse::default() }), ("2026-12-25".into(), Purse { spent: 7, ..Purse::default() })]);
         let n = d.again("2026-12-25");
         assert!(n.spent() == 7 && n.season.playing().count() == SEATS && n.season.began.is_none() && n.season.id != d.season.id && n.lines.len() == 7 && n.season.players.iter().all(|p| p.from.is_empty()));
+    }
+    /// The day it is at 100 on the clock.
+    const TODAY: &str = "1969-12-31";
+    fn claude() -> Who { Who::Program("Claude Code".into()) }
+    fn hand(d: &mut Desk, id: &str) { d.season.take(Answer { player: id.into(), ..league::tests::handed(200) }) }
+    #[test]
+    fn a_file_from_before_opens_and_stays_the_way_it_was() {
+        let old = include_str!("../tests/old-folder/league.json");
+        let mut d: Desk = serde_json::from_str(old).unwrap();
+        assert!(serde_json::to_string(&d).unwrap() == old.trim_end() && d.whose(&claude()).is_none());
+        // Only an agent makes it the newer version, and every day from before is still what it was.
+        let days = d.season.rounds.clone();
+        d.enroll(claude(), "Claude Code", 1_800_000_000_000).unwrap();
+        assert!(d.season.ai_league == 2 && d.season.rounds == days && league::check(&d.season) == Ok(()));
+    }
+    #[test]
+    fn the_persons_own_can_come_while_a_sheet_is_out() {
+        let mut d = desk();
+        d.deal(card(TODAY), TYPICAL);
+        // The others are still thinking, so no model comes in. Nobody asks an agent, so it can, and today counts for it.
+        assert!(d.join("Late", Kind::Model, Some(line("x/late", (0.0, 0.0)))).unwrap_err().contains("right now"));
+        assert_eq!((d.enroll(claude(), "Claude Code", 100), d.enroll(claude(), "Claude Code", 100)), (Ok("claude-code".into()), Err("Claude Code is in already.".into())));
+        assert!(d.whose(&claude()).unwrap().from == TODAY && d.season.missing(d.season.last().unwrap()).len() == 1);
+        hand(&mut d, "claude-code");
+        d.season.close(700, "");
+        let r = d.season.last().unwrap();
+        assert!(r.own("claude-code") == Some(200) && r.card.answers.len() == 5 && league::check(&d.season) == Ok(()));
+        // On the next sheet it isn't asked either, and nobody writes down that it said nothing.
+        assert!(d.deal(card("1970-01-01"), TYPICAL).iter().all(|x| x.0 != "claude-code"));
+        d.season.close(700, "");
+        assert!(d.season.last().unwrap().answer("claude-code").is_none() && league::check(&d.season) == Ok(()));
+        // The last game has started: it plays from the next sheet on.
+        let mut d = desk();
+        d.deal(card(TODAY), TYPICAL);
+        d.season.close(700, "");
+        d.enroll(claude(), "Claude Code", 1_000_000).unwrap();
+        assert_eq!(d.whose(&claude()).unwrap().from, "");
+        d.deal(card("1970-01-01"), TYPICAL);
+        assert_eq!(d.whose(&claude()).unwrap().from, "1970-01-01");
+    }
+    #[test]
+    fn an_agent_that_comes_back_is_the_same_player() {
+        let mut d = desk();
+        d.enroll(claude(), "Claude Code", 100).unwrap();
+        // It never played, so there's no trace of it.
+        d.leave("claude-code", 100).unwrap();
+        assert!(d.whose(&claude()).is_none() && d.agents.is_empty() && d.season.players.len() == 5);
+        d.enroll(claude(), "Claude Code", 100).unwrap();
+        d.deal(card(TODAY), TYPICAL);
+        hand(&mut d, "claude-code");
+        // Out while the others are still thinking, and back the same day: with the same picks, and no second try.
+        d.leave("claude-code", 100).unwrap();
+        assert!(d.whose(&claude()).unwrap().left.as_deref() == Some(TODAY) && d.leave("claude-code", 100).is_err());
+        assert_eq!(d.enroll(claude(), "Claude Code", 100), Ok("claude-code".into()));
+        assert!(d.season.last().unwrap().answer("claude-code").is_some() && d.season.players.len() == 6);
+        // One with an account and the same name is somebody else.
+        let seat = Who::Seat("claude-code".into());
+        assert_eq!((d.enroll(seat.clone(), "Claude Code", 100), d.whose(&seat).unwrap().name.as_str()), (Ok("claude-code-2".into()), "Claude Code (2)"));
+        // Its account is removed, and the next one with that name is a new player.
+        hand(&mut d, "claude-code-2");
+        d.gone("claude-code", 100);
+        assert!(d.whose(&seat).is_none() && d.season.players.iter().any(|p| p.id == "claude-code-2" && p.left.is_some()) && d.whose(&claude()).unwrap().left.is_none());
+        assert_eq!(d.enroll(seat, "Claude Code", 100), Ok("claude-code-3".into()));
+        d.gone("nobody", 100);
+        d.season.close(700, "");
+        assert_eq!(league::check(&d.season), Ok(()));
+        // Ten is the most for them too, also for one that comes back.
+        d.leave("claude-code", 100).unwrap();
+        for i in 0..4 { d.enroll(Who::Program(format!("A{i}")), &format!("A{i}"), 100).unwrap(); }
+        assert!(d.season.playing().count() == SEATS && d.enroll(claude(), "Claude Code", 100).unwrap_err().contains("the most"));
+        // And two is the least.
+        while d.season.playing().count() > 2 { let id = d.season.playing().last().unwrap().id.clone(); d.leave(&id, 100).unwrap(); }
+        assert!(d.leave("home", 100).unwrap_err().contains("needs two players"));
+    }
+    #[test]
+    fn a_new_season_keeps_the_persons_agents() {
+        let mut d = desk();
+        d.enroll(claude(), "Claude Code", 100).unwrap();
+        d.enroll(Who::Seat("scout".into()), "Scout", 100).unwrap();
+        d.seen = vec!["Claude Code".into(), "Codex".into()];
+        d.deal(card(TODAY), TYPICAL);
+        for id in ["claude-code", "scout"] { hand(&mut d, id) }
+        d.season.close(700, "");
+        let one = d.clone();
+        // This account goes when the season is over already. Its results stay, and nobody can hand in for it anymore.
+        d.season.ended = Some(800);
+        d.gone("scout", 900);
+        assert!(d.season.players.iter().any(|p| p.id == "scout" && p.left.is_none()) && d.agents.len() == 1);
+        let n = d.again(TODAY);
+        assert!(n.season.ai_league == 2 && n.whose(&claude()).is_some_and(|p| p.from.is_empty()) && !n.season.players.iter().any(|p| p.id == "scout") && n.agents.len() == 1 && n.seen == d.seen);
+        // Without any of them it's the version that everyone can read.
+        let mut d = one;
+        for id in ["claude-code", "scout"] { d.leave(id, 800).unwrap(); }
+        d.season.ended = Some(900);
+        let n = d.again(TODAY);
+        assert!(n.season.ai_league == 1 && n.agents.is_empty() && league::check(&d.season) == Ok(()));
     }
     #[test]
     fn small_money_reads_well() {
