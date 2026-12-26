@@ -93,6 +93,8 @@ async fn take(State(e): St, _: Press, b: Bytes) -> Out {
 struct One { pile: i64, row: usize }
 /// Leave a row out, or put it back.
 async fn leave(State(e): St, _: Press, Json(b): Json<One>) -> Out { let out = e.notes.desk.pile(b.pile, |p| { let was = p.out.remove(&b.row); if !was { p.out.insert(b.row); } Ok(!was) })?; say(if out { "Left out." } else { "Back in." }) }
+/// Leaves out all that can't be read, at once: a page someone copied has more than bets in it.
+async fn rest(State(e): St, _: Press) -> Out { let (_, l, _) = seen(&e); e.notes.desk.change(|p| { for x in l.iter().filter(|x| x.is == Is::Bad) { if let Some(p) = p.iter_mut().find(|p| p.id == x.pile) { p.out.insert(x.i); } } Ok(()) })?; say("Left out.") }
 async fn keep(State(e): St, _: Press, Json(b): Json<One>) -> Out { e.notes.desk.pile(b.pile, |p| { p.keep.insert(b.row); Ok(()) })?; say("Both count, then.") }
 #[derive(Deserialize)]
 struct Fixed { pile: i64, row: usize, #[serde(flatten)] cells: HashMap<String, String> }
@@ -219,7 +221,7 @@ fn questions(p: &Pile, s: &Style, bad: usize) -> Html {
     let first = s.first == Some(true);
     html! {
         @if any(Kind::Plain) && p.list.cols.is_empty() { li { p { @match p.opts.shares { None => b { "Some numbers have nothing next to them. What are they?" }, Some(true) => { "Numbers with nothing next to them are " b { "shares" } "." }, Some(false) => { "Numbers with nothing next to them are " b { "dollars" } "." } } } div.row { @if p.opts.shares != Some(false) { (ask(json!({ "shares": false }), "They’re dollars")) } @if p.opts.shares != Some(true) { (ask(json!({ "shares": true }), "They’re shares")) } } } }
-        @if any(Kind::Units) { li { form.row data-do="/api/notebook/bring/about" data-body=(json!({ "pile": p.id })) { label { "One of your units is" span.unit { i { "$" } input data-j="unit:num" inputmode="decimal" autocomplete="off" required value=(p.opts.unit.map_or(String::new(), |u| count(u).replace(',', ""))); } } button.btn.small type="submit" { "Read it again" } } } }
+        @if any(Kind::Units) || any(Kind::Plus) { li { form.row data-do="/api/notebook/bring/about" data-body=(json!({ "pile": p.id })) { label { "One of your units is" span.unit { i { "$" } input data-j="unit:num" inputmode="decimal" autocomplete="off" required value=(p.opts.unit.map_or(String::new(), |u| count(u).replace(',', ""))); } } button.btn.small type="submit" { "Read it again" } } } }
         @if s.slashes { li { p { @match s.first { None => "Some days are written 12/3 and some 3/12.", Some(false) => { "Days are month first, so 12/3 is " b { "December 3" } "." }, Some(true) => { "Days are day first, so 3/12 is " b { "December 3" } "." } } } (ask(json!({ "first": !first }), if first { "They’re month first" } else { "They’re day first" })) } }
         @if any(Kind::Fee) && any(Kind::Cost) { li { p { @if p.opts.inside { "The fee is " b { "part of what you put in" } "." } @else { "When the numbers don’t say, the fee is " b { "on top of what you put in" } "." } } (ask(json!({ "inside": !p.opts.inside }), if p.opts.inside { "It’s on top" } else { "It’s part of it" })) } }
         @if s.alone > 0 { li { p { @if p.opts.lost { (some(s.alone, "bet has", "bets have")) " no row that says what came back, so " b { (if s.alone == 1 { "it lost" } else { "they lost" }) } "." } @else { (some(s.alone, "bet has", "bets have")) " no row that says what came back. If " (if s.alone == 1 { "it’s over, it" } else { "they’re over, they" }) " lost." } } (ask(json!({ "lost": !p.opts.lost }), match (p.opts.lost, s.alone) { (true, 1) => "It’s still open", (true, _) => "They’re still open", (_, 1) => "It lost", _ => "They lost" })) } }
@@ -249,7 +251,7 @@ async fn check(State(e): St, h: HeaderMap, Query(q): Query<Ask>) -> Response {
             div.row { @if !new.is_empty() { button.btn.go type="button" data-do="/api/notebook/bring/save" { "Write " (if new.len() == 1 { "it".into() } else { some(new.len(), "bet", "bets") }) " down" } } button.btn type="button" data-do="/api/notebook/bring/drop" data-ask="Throw these rows away? What’s in your notebook stays." { "Throw them away" } } }
         @if let Some((p, x)) = open { (form(p, x)) }
         @if !ask.trim().is_empty() { ul.queries { (Html::from_already_escaped(ask)) } }
-        @if !bad.is_empty() { (rows(html! { div { h2 { "We couldn’t read " (if bad.len() == 1 { "this one".into() } else { format!("these {}", count(bad.len() as f64)) }) } p { "Fix them or leave them out. We don’t guess about money." } } }, &bad, &|x| html! { (fixer(x)) (button("leave", x, "Leave it out")) })) }
+        @if !bad.is_empty() { (rows(html! { div.split { div { h2 { "We couldn’t read " (if bad.len() == 1 { "this one".into() } else { format!("these {}", count(bad.len() as f64)) }) } p { (if bad.len() == 1 { "Fix it or leave it out." } else { "Fix them or leave them out." }) " We don’t guess about money." } } @if bad.len() > 2 { button.btn.small type="button" data-do="/api/notebook/bring/rest" { "Leave all " (count(bad.len() as f64)) " out" } } } }, &bad, &|x| html! { (fixer(x)) (button("leave", x, "Leave it out")) })) }
         @if !twice.is_empty() { (rows(html! { div { h2 { "The same bet twice?" } p { "We only count one of each." } } }, &twice, &|x| html! { (button("keep", x, "It’s another bet")) })) }
         @if !new.is_empty() { section.stack { h2 { "Ready for your notebook" } table.ledger { thead { tr { @for x in ["Day", "Bet", "Price", "You put in", "How it ended", "Won or lost"] { th scope="col" { (x) } } th { span.sr { "Change it" } } } }
             tbody { @for x in new.iter().skip((at - 1) * SHOWN).take(SHOWN) { @if let Ok(r) = &x.row { tr { td.l-day { (date(r.day)) } th scope="row" { (r.name()) @if !r.game.is_empty() && r.game != r.name() { span.sm.mut { (r.game) } } span.sm.mut.small-only { (date(r.day)) " · " (short(r)) " · " (money(r.cost)) " · " (how(r)) } @if let Is::Ends(_) = x.is { span.sm.mut { "In your notebook as open. This says how it ended." } } @if !x.by.is_empty() { span.sm.mut { "Handed over by " (x.by) } } }
@@ -316,7 +318,7 @@ async fn show(State(e): St, h: HeaderMap, Query(q): Query<Show>) -> Response {
 }
 pub fn routes() -> Router<App> {
     Router::new().route("/notebook/check", get(check)).route("/notebook/luck", get(answer)).route("/notebook/picture", get(show)).route("/api/notebook/bring", post(take).layer(DefaultBodyLimit::max(bring::SIZE + 1024)))
-        .route("/api/notebook/bring/leave", post(leave)).route("/api/notebook/bring/keep", post(keep)).route("/api/notebook/bring/fix", post(fix)).route("/api/notebook/bring/about", post(about)).route("/api/notebook/bring/columns", post(columns)).route("/api/notebook/bring/save", post(save)).route("/api/notebook/bring/drop", post(drop_it))
+        .route("/api/notebook/bring/leave", post(leave)).route("/api/notebook/bring/rest", post(rest)).route("/api/notebook/bring/keep", post(keep)).route("/api/notebook/bring/fix", post(fix)).route("/api/notebook/bring/about", post(about)).route("/api/notebook/bring/columns", post(columns)).route("/api/notebook/bring/save", post(save)).route("/api/notebook/bring/drop", post(drop_it))
 }
 
 #[cfg(test)]
