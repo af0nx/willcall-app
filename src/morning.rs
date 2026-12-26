@@ -32,12 +32,12 @@ fn how(paid: f64) -> &'static str { if paid > 0.995 { "won" } else if paid < 0.0
 fn signed(x: f64) -> String { format!("{}{}", if x > 0.004 { "+" } else { "" }, money(x)) }
 /// What a share cost, fee included. That's the chance it needs to break even.
 fn each(p: &Past) -> f64 { (p.tale.spent / p.tale.shares.max(EPS)).clamp(0.01, 0.99) }
-/// 3 times in 10, or 1 time in 9 when it's rarer than that.
-fn times(p: f64) -> String { let n = (p * 10.0).round(); if p >= 0.15 { format!("{n} times in 10") } else { format!("1 time in {}", (1.0 / p.max(0.001)).round()) } }
+/// 3 times in 10, or 1 time in 9 when it's rarer than that. Nothing is 10 times in 10.
+pub fn times(p: f64) -> String { let n = (p * 10.0).round(); if n > 9.0 { format!("{} times in 100", (p * 100.0).round().min(99.0)) } else if p >= 0.15 { format!("{n} times in 10") } else { format!("1 time in {}", (1.0 / p.max(0.001)).round()) } }
 /// An agent that finished a bet and has more money, by more than small change.
 fn passed(a: &Real, x: &Real) -> bool { x.history.n > 0 && x.worth().zip(a.worth()).is_some_and(|(x, a)| x > a + 1.0) }
 /// Their own bets that ended, newest first, as one line.
-fn bets(l: &[&Past]) -> Option<String> {
+pub fn bets(l: &[&Past]) -> Option<String> {
     let won = l.iter().filter(|p| p.paid.is_some_and(|x| x > 0.995)).count();
     let lost = l.iter().filter(|p| p.paid.is_some_and(|x| x < 0.005)).count();
     // Every price taken as the true chance, one game after the other.
@@ -189,6 +189,10 @@ mod tests {
         assert_eq!(bets(&l.iter().collect::<Vec<_>>()).unwrap(), "None of the 2 won. At those prices that happens about 4 times in 10. It’s a bad night, not a verdict.");
         let l = [past(0, NOW, Some(0.0), 30.0, 0.0), past(1, NOW, Some(1.0), 40.0, 100.0)];
         assert_eq!(bets(&l.iter().collect::<Vec<_>>()).unwrap(), "You won 1 of 2. Hornets did best, +$60, and Hornets worst, −$30.");
+    }
+    #[test]
+    fn nothing_is_a_sure_thing() {
+        assert_eq!([0.02, 0.11, 0.15, 0.42, 0.94, 0.95, 0.97, 1.0].map(times), ["1 time in 50", "1 time in 9", "2 times in 10", "4 times in 10", "9 times in 10", "95 times in 100", "97 times in 100", "99 times in 100"]);
     }
     #[test]
     fn an_agent_that_passes_you_is_told_once() {
