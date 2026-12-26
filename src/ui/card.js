@@ -95,10 +95,10 @@ function draw() {
   if (d.odds) { $('at').style.width = part(d.odds.at); $('need').style.left = part(d.odds.need); put('left', d.odds.left); put('right', d.odds.right); }
   if (d.line) { $('spot').style.setProperty('--n', Math.min(1, Math.max(0, +d.line.at || 0))); put('ahead', d.line.text); } $('foot').textContent = d.foot; press();
 }
-/** The next games. A press says in the chat what they'd have typed, and their agent does the rest. */
+/** The next games. A press says in the chat what they'd have typed, and their agent does the rest. Drawn again only when something changed, so a keyboard stays where it was. */
 function list() {
-  const main = $('card'), can = !!host?.message && now.open === true && !away; main.className = 'games'; main.removeAttribute('aria-busy'); put('none', now.text); $('foot').textContent = `${can && now.games.length ? `${now.press} ` : ''}${now.foot}`;
-  $('list').replaceChildren(...now.games.map((g) => { const li = make('li', 'game'), two = make('div', 'two'); li.append(make('p', g.live ? 'at live' : 'at', g.when), two); for (const s of g.sides) { const b = make(can ? 'button' : 'div', 'team'); b.append(face(s.face), make('span', 'nm', s.name), make('span', 'pays', s.pays), make('b', 'chip', s.price)); if (can) { b.type = 'button'; b.onclick = (e) => { if (e.isTrusted && !twice()) tell(s.says); }; } two.append(b); } return li; })); grow();
+  const box = $('list'), main = $('card'), can = !!host?.message && now.open === true && !away; main.className = 'games'; main.removeAttribute('aria-busy'); put('none', now.text); $('foot').textContent = `${can && now.games.length ? `${now.press} ` : ''}${now.foot}`;
+  const key = JSON.stringify([can, now.games]); if (box.key !== key) { box.key = key; box.replaceChildren(...now.games.map((g) => { const li = make('li', 'game'), two = make('div', 'two'); li.append(make('p', g.live ? 'at live' : 'at', g.when), two); for (const s of g.sides) { const b = make(can ? 'button' : 'div', 'team'); b.append(face(s.face), make('span', 'nm', s.name), make('span', 'pays', s.pays), make('b', 'chip', s.price)); if (can) { b.type = 'button'; b.onclick = (e) => { if (e.isTrusted && !twice()) tell(s.says); }; } two.append(b); } return li; })); } grow();
 }
 /** Two buttons at most. “Yes” isn't where they just pressed, so pressing twice by accident keeps the bet. */
 function press() {
