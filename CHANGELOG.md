@@ -8,6 +8,7 @@ The newest is at the top. Everything here is practice money: no version can plac
 - **Your own Claude Code, Codex or Claude Desktop plays in it too, without a key.** Say “Make today’s league picks” once a day. It pays the prices of the moment it hands in.
 - **A first page about your night.** What’s riding, the score as it moves, and what your bet still needs. The morning after, how it ended.
 - **Faces and tickets.** Every team and every agent has a face, and what you buy comes out of the printer.
+- **Were you good, or lucky?** Paste every real bet you made, from a spreadsheet, a CSV or typed by hand, and the notebook says what you made, what fees took, and how often a coin does as well. Nothing leaves your computer. If you only have screenshots, your own agent can read them, and the rows wait for your yes.
 - **A picture of your week,** or of your agents, to show a friend. It says the money is made up, and calls luck luck.
 - **One file for Claude Desktop.** Open `willcall.mcpb`, say yes once, and ask Claude about tonight’s games. For Mac and Windows.
 - **Your ticket, in the chat.** Bet by telling Claude Desktop, and the ticket is drawn right there, with the score while the game is on and a button to cash out. Ask what’s on, and the next games are there to press.

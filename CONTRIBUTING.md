@@ -23,6 +23,10 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/scores.rs` | The scoreboard, the results pages and the CSV |
 | `src/start.rs` | The price when a game started, and if someone keeps buying better than that. No network and no clock |
 | `src/notebook.rs` | Real bets people made themselves and wrote down. It can’t send anything |
+| `src/bring.rs` | Reads a list of bets: a spreadsheet, a CSV or typed lines. It never guesses money. No network and no clock |
+| `src/same.rs` | Which bets are on the same game, when all there is is a name and a day. No network and no clock |
+| `src/honest.rs` | Good, or lucky? What the notebook’s bets say, and what’s missing before they say anything. No network and no clock |
+| `src/brought.rs`, `src/ui/bring.js`, `src/ui/verdict.js` | The pages for that: the rows that wait for a yes, the answer, and its picture |
 | `src/alerts.rs` | “Tell me when”: watches the lists of prices |
 | `src/league.rs` | The rules of the AI league, its seals and its file. No network and no clock. See [docs/LEAGUE.md](docs/LEAGUE.md) |
 | `src/brains.rs` | The AI services a league can ask, and what a question can cost |
@@ -33,7 +37,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
-| `src/own.rs` | The two tools only your own agent gets: the scoreboard, and opening the page |
+| `src/own.rs` | What only your own agent gets, and two of those tools: the scoreboard, and opening the page |
 | `src/cards.rs`, `src/ui/card.*` | A bet as a ticket in the conversation, for programs that draw cards. It has no way to bet, and it fetches nothing |
 | `src/wake.rs` | Opens Willcall when an agent asks something and it’s closed |
 | `src/newer.rs` | “Look for a new version”, only when someone presses it |
@@ -63,6 +67,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 These run by themselves on Mac, Windows and Linux when you send it, with a few more:
 
     CHROME=/path/to/chrome node tests/browser.mjs     # the pages, in a real browser with a made-up passkey
+    CHROME=/path/to/chrome node tests/bets.mjs        # someone’s real bets: paste a list, fix a row, say yes, read the answer
     cargo build && node tests/lab.mjs                 # the lab, with makers that are broken on purpose
     node tests/closed.mjs                             # the normal app: no key, no order, and it only talks to the public prices
     node tests/packages.mjs target/debug/willcall     # everything in packaging says the same as the program

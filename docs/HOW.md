@@ -32,6 +32,31 @@ The **Notebook** is for bets you made yourself on Polymarket’s site or app. On
 
 It only knows what’s written there. It can’t see your account at Polymarket, and nothing in it buys or sells. If you leave out the losers, what it tells you is wrong. An agent can write one down when you tell it “I bought 100 Hornets at 41¢”. Those are marked, and an agent can’t change or remove anything there. Starting practice over never touches it.
 
+### Were you good, or lucky?
+
+Bring everything you ever bet, and it tells you. Paste it on the Notebook page or drop a file there:
+
+- rows copied from a spreadsheet, with or without the names of the columns
+- a CSV from any exchange, sportsbook or tracker
+- lines you type, like `12/3 Lakers -150 $50 W` or `Hornets 41c 100 shares lost`
+
+Prices can be 41¢, 0.41, −150, +120 or 1.91. You see every row the way Willcall read it, with what it couldn’t read and why. You fix a row or leave it out, and only then is anything written down. It never guesses money: when a row doesn’t add up, it says so and asks. The same bet brought twice counts once. The list is read on your computer and goes nowhere.
+
+Some places write one row when you buy and another when money comes back. Willcall puts them together as one bet. If nothing ever came back, the bet stays open until you say it lost.
+
+Polymarket US has no file with your bets. If all you have is screenshots, show them to your own AI agent and ask it to put them in your notebook. The rows wait on the page until you say yes. What you show an agent goes to the company that runs it.
+
+Then it answers, the same way [the scoreboard does](#how-the-scoreboard-tells-skill-from-luck). The price you paid, fee included, is the chance your bet had. It plays your bets 4,000 times with those chances and counts how often chance does as well as you. Before 50 finished games it only says how many are missing. After that it also looks at favorites and underdogs, at each sport, and at bets made before and during the game, each one only when it has 50 games of its own.
+
+What to know about it:
+
+- **Bets on one game count as one.** Most lists don’t say which game a bet was on, so it’s found by the team and the day. When it can’t tell two games apart, it counts them as one, which makes the answer more careful. Bets without a day, or that don’t say who played, are counted together, and the page says how many there are.
+- **Football is counted by week,** because people bet on Sunday’s game all week long.
+- **It only knows what you brought.** Leave out the losers, and it’s wrong.
+- **It says what happened.** It never says what to bet, or that anything will work.
+- **The picture has no dollars on it** unless you turn them on. It’s drawn on your computer.
+- **We’ve only tried it with made-up lists.** The columns of real files were put together from what tools and people show in public. If yours isn’t read right, you can say what each column is, and [tell us](https://github.com/af0nx/willcall-app/issues/new/choose) its first line, without your bets.
+
 ## When real money opens
 
 The code for it is here, tested against a made-up exchange, and switched off in [`src/place.rs`](../src/place.rs). It asks you before every order and wants your face, finger or screen lock. It never sends an order twice, even after a crash. It doesn’t send new bets your state doesn’t allow ([`src/states.rs`](../src/states.rs)). Agents can only suggest: the tools that bet practice money don’t exist there, and you say yes or no to every idea on your page.

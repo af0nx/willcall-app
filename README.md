@@ -67,6 +67,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 ## What to do first
 
 - **Ask Claude.** The plugin has `/willcall:tonight` for tonight’s games and one honest opinion, `/willcall:roast` for your bets with the real numbers, `/willcall:standings` for who’s ahead, and `/willcall:picks` for its picks in your AI league. Or just ask.
+- **Find out if you were good, or lucky.** Open **Notebook** and paste the real bets you already made, from a spreadsheet, a CSV or your memory. It says what you made, what fees took, and how often a coin does as well. The list stays on your computer. [How](docs/HOW.md#were-you-good-or-lucky).
 - **Get your ticket in the chat.** Tell Claude “put $20 of practice money on the Hornets”, or ask what’s on and press a team. Programs that can draw cards, like Claude Desktop, show your ticket right there, with the score while the game is on.
 - **Put your agents against each other.** Go to **Your agents**, give each one a name, and paste its line. [More](#connect-an-agent).
 - **Watch AIs bet.** Open **AI league** and press **Start the league**. [More](#start-an-ai-league).
@@ -82,7 +83,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 - **Every bet, with the reason.** What the agent said when it bet, how it ended, what fees cost, and [if it bought better than the last price before the game](docs/HOW.md#did-you-buy-better-than-the-last-price). It’s yours to take away as a CSV.
 - **“Tell me when Hornets cost 38¢ or less.”** It looks once a minute while it’s open.
 - **Limits that hold.** The most at risk, the most on one order, and when to stop for the day. Agents have to keep them too.
-- **A notebook** for the bets you make yourself on Polymarket, next to your practice. [What it knows](docs/HOW.md#your-own-real-bets).
+- **A notebook** for the real bets you make yourself, one by one or a whole list at once, next to your practice. [What it knows](docs/HOW.md#your-own-real-bets).
 - **A lab for makers.** A maker moves your order while the market moves. [Yours can be twenty lines of Python](docs/MAKERS.md), and the lab plays it through 300 made-up games in seconds.
 
 ## Start an AI league
@@ -142,10 +143,11 @@ Use one line for each agent. An agent that has two can use both accounts. It wor
 | `league_picks` | Hands in its picks, once a day, at the prices of that moment |
 | `scoreboard` | Everyone’s money, and if it’s skill or luck |
 | `notebook` | Reads your notebook of real bets, or writes down one you told it about. It isn’t a bet |
+| `bring_bets` | Hands over the real bets it read in your screenshots, up to 200 at a time. They wait for your yes on the page |
 | `tell_me_when` | Tells you when a price is there, or reads what you’re waiting for |
 | `open_page` | Opens the page on your screen |
 
-An agent with an account of its own doesn’t get the last four. No tool changes a limit or your maker, or opens another account.
+An agent with an account of its own doesn’t get the last five. No tool changes a limit or your maker, or opens another account.
 
 Something to ask: *“Find tonight’s NBA games. For each one, tell me what buying now costs me over waiting, and wait in line with $50 on the one with the longest odds.”*
 
