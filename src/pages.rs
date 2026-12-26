@@ -194,7 +194,10 @@ pub async fn markets(State(e): State<App>, h: HeaderMap, Query(q): Query<Look>) 
             Ok((l, _)) if l.is_empty() => p { @if !q.q.is_empty() { "Nothing matches “" (q.q) "”. Try one word, like a team or a city." } @else if q.cat.is_empty() { "No games start in the next 24 hours. Pick a sport to see later ones, or try politics, weather or crypto." } @else { "Nothing is listed here right now." } },
             Ok((l, _)) => ul.rows { @for ev in l.iter().take(80) { li data-key=(ev.id) { @if ev.game { @let x = &ev.lines[0]; a.game href=(link(ev.cat, &ev.id, &x.slug)) { span.sm.mut { (if ev.period.is_some() { "Playing now".into() } else { time::when(ev.start, now) }) } span.sr { ", " (ev.title) }
                     @for (t, c) in if x.long.home { [(&x.short, x.bid.map(|b| 1.0 - b)), (&x.long, x.ask)] } else { [(&x.long, x.ask), (&x.short, x.bid.map(|b| 1.0 - b))] } { span.side { (faces::pick(ev.cat, &t.name).svg("")) span.nm { (t.name) } b.chip { (p(c)) } } } } }
-                @else { div.asks { b { (ev.title) } @for x in ev.lines.iter().take(6) { a.pick href=(link(ev.cat, &ev.id, &x.slug)) { @if ev.lines.len() > 1 { span.grow { (x.name) } } span { (x.long.name) " " b.chip { (p(x.ask)) } } span { (x.short.name) " " b.chip { (p(x.bid.map(|b| 1.0 - b))) } } } } } } } } }
+                @else { @let many = ev.lines.len() > 1; div.asks { b { (ev.title) } @for x in ev.lines.iter().take(6) { a.pick href=(link(ev.cat, &ev.id, &x.slug)) { @if many { span.grow { (x.name) } }
+                    // With many answers each one has its price, like the teams of a game. What the other side costs is on its page.
+                    @if many && (x.long.name.as_str(), x.short.name.as_str()) == ("Yes", "No") { b.chip { (p(x.ask)) } } @else { span { (x.long.name) " " b.chip { (p(x.ask)) } } span { (x.short.name) " " b.chip { (p(x.bid.map(|b| 1.0 - b))) } } } } }
+                    @if let Some(x) = ev.lines.get(6) { a.sm href=(link(ev.cat, &ev.id, &x.slug)) { "and " (ev.lines.len() - 6) " more" } } } } } } }
         }
         @if place::practice() { (crate::alerts::all(&e)) }
     } })
