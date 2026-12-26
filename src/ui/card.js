@@ -30,8 +30,8 @@ function dress(c) {
   for (const [k, v] of Object.entries(c.safeAreaInsets ?? {})) if (/^(top|right|bottom|left)$/.test(k)) root.style.setProperty(`--safe-${k}`, `${Math.max(0, +v || 0)}px`);
 }
 let size = '', soon = 0;
-/** The frame is as high as the ticket, and hears about it only when that changes. By a timer, because a frame that's out of sight is never drawn. */
-const grow = () => { clearTimeout(soon); soon = setTimeout(() => { const height = Math.ceil(document.body.getBoundingClientRect().height), k = `${innerWidth} ${height}`; if (host && k !== size) { size = k; send({ method: 'ui/notifications/size-changed', params: { width: innerWidth, height } }); } }); };
+/** The frame is as high as the ticket, and hears about it only when that changes. By a timer, because a frame that's out of sight is never drawn. Before it has a size there's nothing to say. */
+const grow = () => { clearTimeout(soon); soon = setTimeout(() => { const height = Math.ceil(document.body.getBoundingClientRect().height), k = `${innerWidth} ${height}`; if (host && innerWidth && height && k !== size) { size = k; send({ method: 'ui/notifications/size-changed', params: { width: innerWidth, height } }); } }); };
 
 /* ---------- what the app said ---------- */
 let input = null, result = null, heard = null, now = null, away = '', mode = '', busy = false, ended = false, fresh = false, drawn = false;
