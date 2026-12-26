@@ -33,6 +33,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/market.rs` | Live prices |
 | `src/agents.rs` | The tools agents get, over MCP |
 | `src/own.rs` | The two tools only your own agent gets: the scoreboard, and opening the page |
+| `src/cards.rs`, `src/ui/card.*` | A bet as a ticket in the conversation, for programs that draw cards. It has no way to bet, and it fetches nothing |
 | `src/wake.rs` | Opens Willcall when an agent asks something and it’s closed |
 | `src/newer.rs` | “Look for a new version”, only when someone presses it |
 | `src/pages.rs`, `src/ui/` | The pages. No framework and no build step |
@@ -46,6 +47,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/states.rs` | Where new bets aren’t allowed |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
 | `tests/pretend_minds.mjs` | Made-up AI services that do the same: late, confused, greedy, or eager to cheat |
+| `tests/cards.mjs`, `tests/chat.mjs` | The ticket in a conversation, and a pretend chat to press it in |
 | `install.sh`, `install.ps1` | The one line that installs it |
 | `packaging/` | The file for Claude Desktop, the plugin, Homebrew, Scoop, winget and the AUR. [How each is made](packaging/README.md) |
 
