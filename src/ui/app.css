@@ -6,7 +6,7 @@
 body { margin: 0; background: var(--bg); color: var(--ink); font: 0.9375rem/1.5 Text, system-ui, sans-serif; font-variant-numeric: tabular-nums; min-height: 100dvh; display: flex; flex-direction: column }
 h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
 ul, ol { list-style: none }
-h1 { font: 800 2.875rem/1 Display, Impact, sans-serif; text-wrap: balance } h2 { font: 750 1.5625rem/1.05 Display, Impact, sans-serif } h3 { font-size: 0.9375rem; font-weight: 650 }
+h1 { font: 800 2.875rem/1 Display, Impact, sans-serif; text-wrap: balance } h2 { font: 750 1.5625rem/1.05 Display, Impact, sans-serif; text-wrap: balance } h3 { font-size: 0.9375rem; font-weight: 650 }
 p { max-width: 66ch; text-wrap: pretty } h1 + p { margin-top: 9px } h2 + p { margin-top: 5px }
 a { color: var(--link); text-underline-offset: 3px }
 button, input, select { font: inherit; color: inherit } button { cursor: pointer }
