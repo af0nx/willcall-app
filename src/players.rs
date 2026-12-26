@@ -96,6 +96,7 @@ async fn remove(State(e): St, _: Press, Path(id): Path<String>) -> Out {
         if let Err(why) = keep(&l) { l.seats.insert(i, x); l.again = was; return Err(why) }
         x
     };
+    e.league.gone(&p.id);
     a.retire().await;
     let _ = std::fs::remove_dir_all(place::folder().join(folder(&p.id)));
     Ok(axum::response::IntoResponse::into_response(Json(json!({ "say": format!("{} is gone, and so is its account.", p.name), "go": "/scores" }))))

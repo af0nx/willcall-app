@@ -1,8 +1,9 @@
 // The AI league against made-up AI services and a made-up exchange. Days go by in seconds, because the league's clock can be moved in a rehearsal.
-// rehearsal.mjs runs these stories with all the others: node tests/rehearsal.mjs league,thinkers,services,misfits,midway,waiting
+// rehearsal.mjs runs these stories with all the others: node tests/rehearsal.mjs league,thinkers,services,misfits,midway,waiting. The person's own agents are in hands.mjs.
 import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
 import { exchange } from './pretend_exchange.mjs'; import { minds } from './pretend_minds.mjs';
-const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PY = process.platform === 'win32' ? 'python' : 'python3', sleep = (t) => new Promise((r) => setTimeout(r, t)), HOUR = 36e5, PACE = .02;
+const BIN = process.env.BIN || 'target/rehearsal/debug/willcall', PY = process.platform === 'win32' ? 'python' : 'python3', HOUR = 36e5, PACE = .02;
+export const sleep = (t) => new Promise((r) => setTimeout(r, t));
 const TEAMS = { nba: ['Hornets', 'Magic', 'Rockets', 'Jazz', 'Bulls', 'Heat', 'Kings', 'Suns', 'Nets', 'Knicks', 'Lakers', 'Nuggets', 'Celtics', 'Bucks', 'Hawks', 'Spurs'], nhl: ['Rangers', 'Devils', 'Bruins', 'Sabres', 'Kraken', 'Oilers', 'Flames', 'Wild'], nfl: ['Bears', 'Packers', 'Lions', 'Vikings'] };
 const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' }).formatToParts(t).map((p) => [p.type, +p.value]));
 /** An hour of the clock in New York, so many days from now. Everything happens from tomorrow on, so it's the same test at any time of the day. */
@@ -16,11 +17,13 @@ const T = (h) => ({
   sealed(n) { return this.until((s) => s.rounds.length >= n && s.rounds[n - 1].seal); },
   /** What a player did on the last day that had a sheet. */
   last(id) { return this.season?.rounds.at(-1)?.card.answers.find((a) => a.player === id) ?? {}; },
+  /** What one of the person's own handed in on that day. */
+  hand(id) { return this.season?.rounds.at(-1)?.hands?.find((x) => x.answer.player === id); },
 });
-/** The app on its own exchange and its own AI services, with the clock on the first day, a little after noon. */
-export async function open(h, day = 0) {
+/** The app on its own exchange and its own AI services, with the clock on the first day, a little after noon, or at another hour. */
+export async function open(h, day = 0, hour = 12) {
   Object.defineProperty(h, 'env', { configurable: true, get: () => ({ ...process.env, EXCHANGE: `http://127.0.0.1:${h.px}`, MINDS: h.M.url, PACE, PORT: h.port, FOLDER: h.folder }) });
-  h.X = await exchange({ port: h.px, pace: PACE }); h.a = h.X.account(1); h.M = await minds(h.px + 3000); h.args = ['--practice']; h.L = T(h); h.L.set(at(day, 12)); await h.start(); return h;
+  h.X = await exchange({ port: h.px, pace: PACE }); h.a = h.X.account(1); h.M = await minds(h.px + 3000); h.args = ['--practice']; h.L = T(h); h.L.set(at(day, hour)); await h.start(); return h;
 }
 /** So many games that evening. */
 export function night(h, day, n = 4, lg = 'nba') {
@@ -28,34 +31,38 @@ export function night(h, day, n = 4, lg = 'nba') {
   return out;
 }
 /** The list of games is kept for a minute, which here is a second and a bit. */
-const listed = () => sleep(1500);
+export const listed = () => sleep(1500);
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
 /** What the app is called, from the one place that says it. */
 const NAME = /NAME: &str = "(.+?)"/.exec(fs.readFileSync('src/place.rs', 'utf8'))[1].toLowerCase();
 /** docs/LEAGUE.md, by someone who only has the document: the seals, the players of the house and the table, without our program. The app's name can change, so it's nowhere in the file. */
 export function verify(s) {
   if (JSON.stringify(s).toLowerCase().includes(NAME)) return 'the app’s name is in the file';
-  let before = s.id; const money = {};
+  let before = s.id; const money = {}, fits = (x, seal) => { if (sha(before + '\n' + JSON.stringify(x)).toString('hex') !== seal) return false; before = seal; return true; };
   for (const r of s.rounds) {
-    const c = r.card; if (r.seal) { if (sha(before + '\n' + JSON.stringify(c)).toString('hex') !== r.seal) return 'seal of ' + c.day; before = r.seal; }
-    for (const a of c.answers) for (const p of a.picks) {
+    const c = r.card, hands = r.hands ?? []; if (r.seal && !fits(c, r.seal)) return 'seal of ' + c.day;
+    // Whoever handed in later has a seal on top of that one, came in that order, and paid a price of their own for a game that hadn't started.
+    for (const [i, x] of hands.entries()) { const a = x.answer; if (r.seal && !fits(a, x.seal)) return `seal of what ${a.player} handed in on ${c.day}`; if (a.at < (hands[i - 1]?.answer.at ?? c.at) || a.picks.some((p) => c.games.find((g) => g.n === p.game).start <= a.at || (p.side == null) !== !p.bought || p.bought && p.bought.team !== c.games.find((g) => g.n === p.game).sides[p.side].team)) return `what ${a.player} handed in on ${c.day}`; }
+    for (const a of [...c.answers, ...hands.map((x) => x.answer)]) for (const p of a.picks) {
       const g = c.games.find((g) => g.n === p.game), x = r.results.find((x) => x.game === p.game), who = s.players.find((x) => x.id === a.player).kind;
       const rule = { favorite: () => g.sides[0].price === g.sides[1].price ? g.home ?? 0 : +(g.sides[1].price > g.sides[0].price), home: () => g.home, coin: () => sha(`${s.id} ${c.day} ${g.market}`)[0] & 1 }[who]; if (rule && rule() !== p.side) return `${a.player} on ${c.day}`;
-      if (p.side == null || !x) continue; const t = g.sides[p.side]; money[a.player] = (money[a.player] ?? 0) - t.cost + Math.trunc(t.shares * (p.side ? 100 - x.pays : x.pays) / 100);
+      if (p.side == null || !x) continue; const t = p.bought ?? g.sides[p.side]; money[a.player] = (money[a.player] ?? 0) - t.cost + Math.trunc(t.shares * (p.side ? 100 - x.pays : x.pays) / 100);
     }
   }
   return Object.fromEntries(s.players.map((p) => [p.id, s.start + (money[p.id] ?? 0)]));
 }
 /** The most a question could cost, in millionths of a dollar: every byte a token, a little more for what the service adds, and all the room to answer. */
 const most = (x, i = .1, o = .4) => { const size = (t) => Buffer.byteLength(t); return Math.ceil((x.body.messages.reduce((n, m) => n + size(m.content), 0) + 2000) * i + 8000 * o - 1e-6); };
-const usd = (c) => { const [w, d] = (Math.abs(c) / 100).toFixed(2).split('.'); return '$' + w.replace(/\B(?=(\d{3})+$)/g, ',') + (d === '00' ? '' : '.' + d); };
-const run = (h, ...args) => new Promise((r) => { const p = spawn(BIN, args, { env: h.env, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
+export const usd = (c) => { const [w, d] = (Math.abs(c) / 100).toFixed(2).split('.'); return '$' + w.replace(/\B(?=(\d{3})+$)/g, ',') + (d === '00' ? '' : '.' + d); };
+export const run = (h, ...args) => new Promise((r) => { const p = spawn(BIN, args, { env: h.env, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
+/** The few lines of Python in docs/LEAGUE.md, by someone who doesn't trust our program either. */
+export const python = (h, d) => new Promise((r) => { const code = path.join(h.folder, 'check.py'), file = path.join(h.folder, 'for-python.json'); fs.writeFileSync(code, /```python\r?\n([\s\S]*?)```/.exec(fs.readFileSync('docs/LEAGUE.md', 'utf8'))[1]); fs.writeFileSync(file, JSON.stringify(d)); const p = spawn(PY, ['-I', code, file]); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); });
 /** No key of anyone, in no file, on no page and not in the log. The pretend password store is the only place that has them. */
 async function hidden(h, what) {
   const keys = Object.values(h.M.keys), has = (t) => keys.some((k) => t.includes(k)), bad = fs.readdirSync(h.folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('pretend-vault') && has(fs.readFileSync(path.join(f.parentPath ?? f.path, f.name), 'utf8'))).map((f) => f.name);
   for (const p of ['/', '/league', '/league/add', '/league/season.json', ...['openrouter', 'anthropic', 'openai', 'google', 'other'].map((s) => '/league/add/' + s)]) if (has(await h.html(p))) bad.push(p); if (has(h.log)) bad.push('the log'); h.is(`${what}: every key is in the password store and nowhere else`, !bad.length, bad);
 }
-const over = (h, f = () => 1) => { for (const [slug, m] of Object.entries(h.X.M)) if (m.settle == null) h.X.settle(slug, f(slug)); };
+export const over = (h, f = () => 1) => { for (const [slug, m] of Object.entries(h.X.M)) if (m.settle == null) h.X.settle(slug, f(slug)); };
 
 export const stories = {
   /** A season with the three players that come with the app. No key, no AI, and nothing but the made-up exchange. */
@@ -80,9 +87,7 @@ export const stories = {
     // Someone else goes over the file.
     const file = path.join(h.folder, 'sent.json'), check = async (d) => { fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d)); return run(h, 'league', 'check', file); }; r = await check(await h.html('/league/season.json')); is('league check: it holds together', r.code === 0 && /It holds together: 4 days, 14 games finished/.test(r.o) && Object.values(verify(s)).every((m) => r.o.includes(usd(m))), r);
     for (const [what, f, says] of [['a reason', (d) => { d.rounds[1].card.answers[0].picks[0].why = 'I knew it'; }, /the seal doesn’t fit/], ['a pick', (d) => { const p = d.rounds[0].card.answers[2].picks[0]; p.side = 1 - p.side; }, /the seal doesn’t fit/], ['a day that’s gone', (d) => { d.rounds.splice(1, 1); }, /the seal doesn’t fit/], ['more money to start with', (d) => { d.start = 5e6; }, /starting money/], ['half a file', () => '{"rounds": [', /can’t read that/]]) { const d = JSON.parse(await h.html('/league/season.json')), x = f(d); r = await check(typeof x === 'string' ? x : d); is(`it finds ${what}`, r.code === 1 && says.test(r.o), r); }
-    // The few lines of Python in docs/LEAGUE.md, by someone who doesn't trust our program either.
-    const code = path.join(h.folder, 'check.py'), py = (d) => new Promise((r) => { fs.writeFileSync(file, JSON.stringify(d)); const p = spawn(PY, ['-I', code, file]); let o = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { o += d; }); p.once('close', (code) => r({ code, o })); }); fs.writeFileSync(code, /```python\r?\n([\s\S]*?)```/.exec(fs.readFileSync('docs/LEAGUE.md', 'utf8'))[1]); const sent = JSON.parse(await h.html('/league/season.json'));
-    r = await py(sent); is('the Python in the document gets the same table', r.code === 0 && Object.values(verify(s)).every((m) => r.o.replaceAll(',', '').includes('$' + (m / 100).toFixed(2))), r); sent.rounds[2].card.answers[1].picks[0].why = 'I knew it'; r = await py(sent); is('and sees a changed letter', r.code === 1 && /was changed/.test(r.o), r);
+    const sent = JSON.parse(await h.html('/league/season.json')); r = await python(h, sent); is('the Python in the document gets the same table', r.code === 0 && Object.values(verify(s)).every((m) => r.o.replaceAll(',', '').includes('$' + (m / 100).toFixed(2))), r); sent.rounds[2].card.answers[1].picks[0].why = 'I knew it'; r = await python(h, sent); is('and sees a changed letter', r.code === 1 && /was changed/.test(r.o), r);
     // Letters that move the cursor in a terminal, in a file someone sent.
     const evil = JSON.parse(await h.html('/league/season.json')); evil.players[0].name = '\u001b[2JWinner\u202e'; r = await check(evil); is('a name in someone’s file can’t play with the terminal', r.code === 0 && /Winner/.test(r.o) && !/[\u001b\u202e]/.test(r.o), r); evil.players[0].kind = '\u001b[2Jx'; r = await check(evil); is('nor a word that isn’t one', r.code === 1 && !/\u001b/.test(r.o), r);
     r = await run(h, 'league', 'check', path.join(h.folder, 'nowhere.json')); is('and a file that isn’t there', r.code === 1 && /can’t read/.test(r.o), r); r = await run(h, 'league'); const to = await h.get(r.o.trim().replace(h.site, ''), { cookie: '' }); is('the league command opens it on the league', r.code === 0 && to.status === 303 && to.headers.get('location') === '/league', [r, to.status, to.headers.get('location')]);

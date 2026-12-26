@@ -307,6 +307,8 @@ fn exe() -> String { crate::wake::me().to_string_lossy().to_string() }
 pub fn command() -> String { typed(&exe()) }
 /// A line to copy. `what` says which, for whoever can’t see it.
 pub fn copy(t: &str, what: &str) -> Html { html! { div.copy { code { (t) } button.btn.small type="button" data-copy=(t) { "Copy" span.sr { " " (what) } } } } }
+/// Only Claude Code's line, for a page that's about something else. The other ways are under Your agents.
+pub fn way() -> Html { let exe = exe(); html! { @if let Some(why) = borrowed(&exe) { p.note.down { (why) } } (copy(&format!("claude mcp add --scope user willcall -- {} mcp --start", typed(&exe)), "the line for Claude Code")) } }
 /// A place the system gave it for now. A command with that address would stop working.
 fn borrowed(exe: &str) -> Option<&'static str> {
     if exe.contains("/AppTranslocation/") { Some("Move Willcall to your Applications folder first, and open it from there. Until then your Mac runs it from a temporary place, and the lines below would stop working.") }
@@ -358,6 +360,7 @@ pub async fn connect(State(e): State<App>, h: HeaderMap) -> Response {
         div.cols {
             div.stack.wide {
                 (ways("", &key, "/api/agent"))
+                @if place::practice() { p { "Once it’s connected, it can play in your " a href="/league/add" { "AI league" } " too." } }
                 p.sm.mut { "Claude on the web and on phones can’t reach an app on your computer." }
             }
             section.tint.stack { h2 { "What an agent can do" }
