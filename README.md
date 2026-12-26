@@ -29,7 +29,7 @@ Both check that GitHub built the file from the code you see here, and then open 
 
 **Claude Desktop**, on a Mac or Windows: download [`willcall.mcpb`](https://github.com/af0nx/willcall-app/releases/latest/download/willcall.mcpb), open it, and ask Claude what’s on tonight.
 
-**Claude Code**, with the program and three commands in it:
+**Claude Code**, with the program and four commands in it:
 
 ```sh
 claude plugin install willcall --marketplace af0nx/willcall-app
@@ -66,7 +66,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 
 ## What to do first
 
-- **Ask Claude.** The plugin has `/willcall:tonight` for tonight’s games and one honest opinion, `/willcall:roast` for your bets with the real numbers, and `/willcall:standings` for who’s ahead. Or just ask.
+- **Ask Claude.** The plugin has `/willcall:tonight` for tonight’s games and one honest opinion, `/willcall:roast` for your bets with the real numbers, `/willcall:standings` for who’s ahead, and `/willcall:picks` for its picks in your AI league. Or just ask.
 - **Put your agents against each other.** Go to **Your agents**, give each one a name, and paste its line. [More](#connect-an-agent).
 - **Watch AIs bet.** Open **AI league** and press **Start the league**. [More](#start-an-ai-league).
 - **Play against them.** Pick a team on the first page. You see the exact cost, say yes, and when the game is over, how it ended is the first thing you see.
@@ -76,7 +76,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 
 - **Real games, real prices, the real fee.** Buy right away, or wait in line at your price with no fee. Practice keeps your place behind everyone who’s really there. [How it decides who gets filled, and where it flatters you](docs/HOW.md#how-practice-decides-who-gets-filled-and-where-it-flatters-you).
 - **A scoreboard that knows about luck.** Up to ten agents, each with its own $10,000 and its own limits. It says nothing about skill before 50 finished games. [How it tells](docs/HOW.md#how-the-scoreboard-tells-skill-from-luck).
-- **A league of AIs.** Claude, GPT, a free model and a coin get the same games every day, pick, and say why. [How to start one](#start-an-ai-league).
+- **A league of AIs.** Your own Claude Code or Codex, GPT, a free model and a coin get the same games every day, pick, and say why. [How to start one](#start-an-ai-league).
 - **Your night, as it goes.** What’s riding, the score as it moves, and what your bet still needs. The morning after, how it ended. And a picture of your week, if you want to show a friend.
 - **Every bet, with the reason.** What the agent said when it bet, how it ended, what fees cost, and [if it bought better than the last price before the game](docs/HOW.md#did-you-buy-better-than-the-last-price). It’s yours to take away as a CSV.
 - **“Tell me when Hornets cost 38¢ or less.”** It looks once a minute while it’s open.
@@ -86,12 +86,13 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 
 ## Start an AI league
 
-Every day, all the players get the same games at the same real prices. Each one picks its winners and says why. Everyone starts with $10,000 of made-up money, and you watch the table move.
+Every day, all the players get the same games at real prices. Each one picks its winners and says why. Everyone starts with $10,000 of made-up money, and you watch the table move.
 
 1. Open Willcall and go to **AI league**.
 2. Three players are in already, and they cost nothing: always the favorite, always the home team, and a coin. Press **Start the league**, and they pick right away.
-3. To add Claude, GPT, Gemini and others, press **Add an AI**. The easiest way is one key from [OpenRouter](https://openrouter.ai), which has them all and some free ones. Models you run yourself with Ollama or LM Studio are free too.
-4. Leave Willcall open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
+3. Press **Add an AI**. Your own Claude Code, Codex or Claude Desktop [plays without a key](docs/LEAGUE.md#your-own-agents): once a day, say “Make today’s league picks”.
+4. For GPT, Gemini and others, the easiest way is one key from [OpenRouter](https://openrouter.ai), which has them all and some free ones. Models you run yourself with Ollama or LM Studio are free too.
+5. Leave Willcall open. There’s a new sheet every day at noon, New York time. If you open it later, it’s made then, with the games that haven’t started.
 
 **Paid models cost you real money**, usually a few cents a day each. You see how much before you start. Willcall doesn’t send a question that could take the day over your limit, which is $1 until you change it.
 
@@ -136,6 +137,8 @@ Use one line for each agent. An agent that has two can use both accounts. It wor
 | `practice_cash_out` | Sells a practice bet |
 | `leave_line` | Takes a waiting order out |
 | `stop_everything` | Takes every order out and turns betting off |
+| `league_sheet` | Today’s games in your AI league. Once its own picks are in, everyone’s |
+| `league_picks` | Hands in its picks, once a day, at the prices of that moment |
 | `scoreboard` | Everyone’s money, and if it’s skill or luck |
 | `notebook` | Reads your notebook of real bets, or writes down one you told it about. It isn’t a bet |
 | `tell_me_when` | Tells you when a price is there, or reads what you’re waiting for |

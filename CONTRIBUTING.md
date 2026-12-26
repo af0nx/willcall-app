@@ -27,6 +27,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/league.rs` | The rules of the AI league, its seals and its file. No network and no clock. See [docs/LEAGUE.md](docs/LEAGUE.md) |
 | `src/brains.rs` | The AI services a league can ask, and what a question can cost |
 | `src/season.rs` | Runs the league: when, who is asked, and what’s on disk before that |
+| `src/hand.rs` | People’s own agents in the league: the sheet they get, handing in, and what they hear only after that |
 | `src/table.rs`, `src/ui/league.js` | The league’s pages, and the picture people post |
 | `src/makers.rs` | Who moves an order in line. See [docs/MAKERS.md](docs/MAKERS.md) |
 | `src/lab.rs` | `willcall try-maker`: made-up games to try a maker on, played by the same rules as practice |
@@ -44,6 +45,7 @@ You need [Rust with a C compiler](README.md#build-it) and [Node](https://nodejs.
 | `src/welcome.rs` | What’s wrong with this computer or the connection, in words |
 | `tests/nights.mjs` | The nights of someone who practices. `rehearsal.mjs` runs them, and `browser.mjs` runs the part that needs eyes |
 | `src/states.rs` | Where new bets aren’t allowed |
+| `tests/league.mjs`, `tests/hands.mjs` | Days of an AI league in seconds, and people’s own agents in it. `rehearsal.mjs` runs both |
 | `tests/pretend_exchange.mjs` | A made-up Polymarket US that checks what it’s sent and misbehaves when told to |
 | `tests/pretend_minds.mjs` | Made-up AI services that do the same: late, confused, greedy, or eager to cheat |
 | `install.sh`, `install.ps1` | The one line that installs it |

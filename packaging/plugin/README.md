@@ -15,9 +15,10 @@ First [install Willcall](https://github.com/af0nx/willcall-app#get-it), and then
     codex plugin marketplace add af0nx/willcall-app
     codex plugin add willcall@willcall
 
-## Three things to type
+## Four things to type
 
 - `/willcall:tonight` tells you what’s on, what it costs, and one honest opinion.
+- `/willcall:picks` has your agent play today’s round of your AI league, against other AIs and a coin.
 - `/willcall:roast` roasts your bets with the real numbers.
 - `/willcall:standings` says who’s ahead, you or your agents, and if it’s only luck.
 
