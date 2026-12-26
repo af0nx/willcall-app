@@ -1,6 +1,6 @@
 //! The league's pages: the table people show around, what the players don't agree on today, how last night went, and who's in.
 //! What an AI wrote is somebody else's words. It's drawn as text, in quotes, and never as anything else.
-use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::{cat, lock}, office::App, faces::{self, Face, Mood}, orders::{cents, money}, pages::{self, copy, gain, oops, shell, stranger}, players::plain, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, Who, cost}, time, welcome};
+use crate::{brains::{self, Line, SERVICES, Service, TYPICAL}, league::{self, Answer, Came, Game, HOUSE, Kind, Pick, Player, Round, Row, SEATS, Season, code, short_day}, market::{cat, lock}, office::App, faces::{self, Face, Mood}, orders::{cents, money}, pages::{self, gain, oops, shell, stranger}, players::plain, results::{ENOUGH, Word}, scores, place::NAME, season::{self, Desk, SPORTS, TIMES, Who, cost}, time, welcome};
 use axum::{Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::get};
 use maud::{Html, html};
 use serde::Deserialize;
@@ -69,7 +69,9 @@ fn caveat(s: &Season, good: &[String]) -> String {
 fn tries(s: &Season) -> usize { s.players.iter().filter(|p| s.row(p).over() > 0).count().max(1) }
 /// Who came after the others had closed, and when. They knew more by then, so it's said wherever their picks are shown.
 fn later<'a>(s: &'a Season, r: &Round) -> Vec<(&'a Player, i64)> { r.hands.iter().map(|h| &h.answer).filter(|a| a.at > r.card.until).filter_map(|a| Some((s.players.iter().find(|p| p.id == a.player)?, a.at))).collect() }
-fn after(s: &Season, r: &Round) -> Option<String> { let l: Vec<String> = later(s, r).iter().map(|(p, t)| format!("{} at {}", p.name, time::clock(*t))).collect(); (!l.is_empty()).then(|| format!("{} picked later, at the prices of that moment.", both(&l.iter().map(String::as_str).collect::<Vec<_>>()))) }
+fn after(s: &Season, r: &Round) -> Option<String> { let l: Vec<String> = later(s, r).iter().map(|(p, t)| format!("{} at {}", p.name, time::clock(*t))).collect(); (!l.is_empty()).then(|| format!("Picked later, at the prices of that moment: {}.", l.join(", "))) }
+/// For the page, where a time doesn't break in two lines.
+fn whole(t: &str) -> String { t.replace(" AM", "\u{a0}AM").replace(" PM", "\u{a0}PM") }
 /// What to post with the picture. Nothing an AI wrote is in it.
 fn post(s: &Season, luck: &str) -> String {
     let t = s.table();
@@ -83,7 +85,7 @@ fn post(s: &Season, luck: &str) -> String {
 fn card(s: &Season, good: &[String]) -> String {
     let (t, n) = (s.table(), games(s));
     let late = |id: &str| s.rounds.iter().any(|r| r.own(id).is_some_and(|t| t > r.card.until));
-    let rows: Vec<_> = t.iter().filter(|r| r.who.left.is_none()).map(|r| json!({ "place": place(s, &t, r), "face": face(s, r.who, feels(r)).json(), "name": r.who.name, "record": tally(r) + if late(&r.who.id) { ", picked later" } else { "" }, "money": round(r.money()), "up": r.made().signum() })).collect();
+    let rows: Vec<_> = t.iter().filter(|r| r.who.left.is_none()).map(|r| json!({ "place": place(s, &t, r), "face": face(s, r.who, feels(r)).json(), "name": r.who.name, "record": tally(r) + if !late(&r.who.id) { "" } else if r.over() > 0 { ", picked later" } else { ", made later" }, "money": round(r.money()), "up": r.made().signum() })).collect();
     json!({ "app": NAME, "file": format!("ai-league-day-{}.png", s.rounds.len()), "head": "My AI betting league", "when": format!("Day {}. $10,000 each to start", s.rounds.len()), "line": headline(s), "rows": rows, "me": faces::you(Mood::Calm).json(), "code": s.last().map_or(String::new(), |r| format!("{} picks, sealed: {}", short_day(&r.card.day), code(r.end()))),
         "luck": if (1..ENOUGH).contains(&n) { format!("{n} of the {ENOUGH} finished games it takes before a table says anything.") } else { caveat(s, good) }, "stamp": if n == 0 { "Sealed" } else if good.is_empty() { "Could be luck" } else { "So far" } }).to_string()
 }
@@ -165,11 +167,13 @@ fn roll(s: &Season, r: &Round, now: i64) -> Html {
 }
 /// What to say to one of your own agents. It isn't a command: any words with that in them work.
 const SAY: &str = "Make today’s league picks";
+/// Your own face says it, the way everybody speaks in here.
+fn words() -> Html { html! { div.said { (faces::you(Mood::Calm).svg("small")) div.row.level { p.bubble { (SAY) } button.btn.small type="button" data-copy=(SAY) { "Copy" span.sr { " what to say" } } } } } }
 /// The person's own agents that can still hand in today, and until when. It's the one thing somebody has to do here every day.
 fn waiting(s: &Season, now: i64) -> Option<(Vec<&Player>, i64)> { let r = s.last().filter(|r| s.on() && r.card.day == league::day(time::et(now).n) && r.shut() > now)?; let l = s.missing(r); (!l.is_empty()).then(|| (l, r.shut())) }
 /// “Claude Code hasn’t handed in yet”, and with more than two only how many.
 fn unheard(l: &[&Player]) -> String { match l { [p] => format!("{} hasn’t handed in yet", p.name), [a, b] => format!("{} and {} haven’t handed in yet", a.name, b.name), l => format!("{} of your agents haven’t handed in yet", l.len()) } }
-fn nudge(s: &Season, now: i64) -> Html { let Some((l, shut)) = waiting(s, now) else { return html! {} }; html! { section.tint.stack #waiting { div { h2 { (unheard(&l)) } p { (if l.len() == 1 { "It has" } else { "They have" }) " until " b.nb { (time::clock(shut)) } ", and a game closes when it starts. Say this to " (if l.len() == 1 { "it" } else { "each of them" }) ":" } } (copy(SAY, "what to say")) } } }
+fn nudge(s: &Season, now: i64) -> Html { let Some((l, shut)) = waiting(s, now) else { return html! {} }; html! { section.tint.stack #waiting { div { h2 { (unheard(&l)) } p { (if l.len() == 1 { "It has" } else { "They have" }) " until " b.nb { (time::clock(shut)) } ", and a game closes when it starts. Say this to " (if l.len() == 1 { "it" } else { "each of them" }) ":" } } (words()) } } }
 /// What a day did to everyone, best first.
 fn day_of<'a>(s: &'a Season, r: &'a Round) -> Vec<(&'a Player, i64, usize, usize)> {
     let mut l: Vec<_> = r.answers().filter_map(|a| {
@@ -243,7 +247,7 @@ fn setup(d: &Desk) -> Html {
         div.cols {
             section.stack #players { div { h2 { "The players" } p { @if ai { "Any of them can lose to the coin. That’s the fun." } @else { "Three come with the app, and they’re harder to beat than they look. Add your own Claude Code or Codex, or a model like GPT or Gemini, and it plays today’s games too." } } } (seats(d)) }
             div.stack.wide {
-                section.tint.stack { h2 { "What a day costs" } (bill(d)) @if ai { (limit(d)) } div { button.btn.go type="button" data-do="/api/league/start" { "Start the league" } } p.sm.mut { "The first sheet is made right away, and then one every day at " (hour(s.time)) "." } (asleep(s)) }
+                section.tint.stack { h2 { "What a day costs" } (bill(d)) @if !d.keys.is_empty() || s.playing().any(|p| p.kind == Kind::Model) { (limit(d)) } div { button.btn.go type="button" data-do="/api/league/start" { "Start the league" } } p.sm.mut { "The first sheet is made right away, and then one every day at " (hour(s.time)) "." } (asleep(s)) }
                 details { summary { "Sports, time and keys" } div.stack style="margin-top:14px" { (dials(d)) (keys(d)) } }
             }
         }
@@ -285,7 +289,7 @@ fn running(e: &App, d: &Desk, stuck: Option<&str>, now: i64) -> Html {
             @let when = if r.card.day == today { "today".to_string() } else { format!("on {}", short_day(&r.card.day)) };
             @let past = r.results.len() == r.card.games.len();
             section.stack #today { div { h2 { (match (hot.is_empty(), past) { (true, false) => "They all agree ", (true, true) => "They all agreed ", (_, false) => "What they don’t agree on ", _ => "What they didn’t agree on " }) (when) }
-                    p { (some(r.card.games.len(), "game")) ", at the prices of " (time::clock(r.card.at)) "." @if let Some(x) = after(s, r) { " " (x) } @if ai { " The words in quotes are the AI’s, not ours, and not advice." } } }
+                    p { (some(r.card.games.len(), "game")) ", at the prices of " (whole(&time::clock(r.card.at))) "." @if let Some(x) = after(s, r) { " " (whole(&x)) } @if ai { " The words in quotes are the AI’s, not ours, and not advice." } } }
                 div.duels { @for g in &hot { (duel(s, r, g)) } }
                 @if !cold.is_empty() { ul.list { @for g in &cold { (quiet(s, r, g)) } } }
                 @let none: Vec<(&Player, &str)> = r.card.answers.iter().filter(|a| a.came != Came::In && !open).filter_map(|a| Some((s.players.iter().find(|p| p.id == a.player)?, a.note.as_str()))).chain(s.missing(r).into_iter().filter(|_| r.shut() <= now).map(|p| (p, SILENT))).collect();
@@ -326,8 +330,9 @@ async fn page(State(e): State<App>, h: HeaderMap) -> Response {
     // The script that draws the picture is here before there's a table. A page that refreshes itself doesn't run the scripts that come with the new part.
     shell("AI league", "league", live, html! { (body) script src="/ui/league.js" type="module" {} })
 }
-/// One line on the first page, for whoever has a league running.
-pub fn line(e: &App) -> Html { e.league.see(|d| html! { @if d.season.on() { div.note.side { div.pair { @for r in d.season.table().iter().filter(|r| r.who.left.is_none()).take(3) { (face(&d.season, r.who, feels(r)).svg("small")) } } p { b { "Your league: " } (headline(&d.season)) ". " @if let Some((l, shut)) = waiting(&d.season, season::now()) { (unheard(&l)) ", and can until " span.nb { (time::clock(shut)) } ". " } a href="/league" { "See the table" } } } } }) }
+/// One line on the first page, for whoever has a league running. With the faces of the first three, or of whoever it's waiting for.
+pub fn line(e: &App) -> Html { e.league.see(|d| { let (s, wait) = (&d.season, waiting(&d.season, season::now())); let who = match &wait { Some((l, _)) => l.clone(), None => s.table().iter().filter(|r| r.who.left.is_none()).map(|r| r.who).collect() };
+    html! { @if s.on() { div.note.side { div.pair { @for p in who.iter().take(3) { (face(s, p, feels(&s.row(p))).svg("small")) } } p { b { "Your league: " } (headline(s)) ". " @if let Some((l, shut)) = &wait { (unheard(l)) ", and can until " span.nb { (time::clock(*shut)) } ". " } a href="/league" { "See the table" } } } } } }) }
 /// For someone who has none, next to the other ways in.
 pub fn door(e: &App) -> Html { let none = e.league.see(|d| d.season.began.is_none()); html! { @if none { li { div.pair { (faces::agent("gpt", Mood::Calm).svg("")) (faces::penny(Mood::Up).svg("")) } p { b { "Can an AI beat a coin?" } " Claude, GPT and a coin get the same games every day. The AIs say why they pick. The coin just lands." br; a href="/league" { "Start a league" } } } } } }
 
@@ -336,7 +341,7 @@ async fn day(State(e): State<App>, h: HeaderMap, Path(day): Path<String>) -> Res
     let now = season::now();
     let Some((title, body)) = e.league.see(|d| { let s = &d.season; let r = s.rounds.iter().find(|r| r.card.day == day)?; let mut l: Vec<&Game> = r.card.games.iter().collect(); l.sort_by_key(|g| std::cmp::Reverse(heat(s, r, g)));
         Some((short_day(&day), html! { div.stack.wide {
-            div { h1 { (short_day(&day)) } p { (some(r.card.games.len(), "game")) ", with the prices of " (time::clock(r.card.at)) @if !r.seal.is_empty() { ". Its code is " b.nb { (code(r.end())) } } ". " @if let Some(x) = after(s, r) { (x) " " } "The words in quotes are the AI’s, not ours, and not advice." } }
+            div { h1 { (short_day(&day)) } p { (some(r.card.games.len(), "game")) ", with the prices of " (whole(&time::clock(r.card.at))) @if !r.seal.is_empty() { ". Its code is " b.nb { (code(r.end())) } } ". " @if let Some(x) = after(s, r) { (whole(&x)) " " } "The words in quotes are the AI’s, not ours, and not advice." } }
             (night(s, r, "How it went"))
             section.stack { h2 { "Who answered" } (roll(s, r, now)) }
             section.stack { h2 { "Every game" } div.duels { @for g in l { (duel(s, r, g)) } } }
@@ -353,20 +358,22 @@ fn ask(d: &Desk, p: &Player, now: i64) -> Html {
     let today = s.last().filter(|r| r.card.day == league::day(time::et(now).n));
     let tasks = |url: &str| html! { a href=(url) target="_blank" rel="noopener noreferrer" { "scheduled tasks" } };
     let when = format!(" Pick a time after {} in New York.", hour(s.time));
-    html! { section.tint.stack #ask_it { div { h2 { "What to say to it" } p { @match today {
+    let (plugin, daily) = match program {
+        "Claude Code" => (Some(html! { "With our plugin, " code { "/" (env!("CARGO_PKG_NAME")) ":picks" } " does the same." }), Some(html! { "Claude’s desktop app has " (tasks("https://code.claude.com/docs/en/desktop-scheduled-tasks")) ": in Code, under Scheduled, with “Only on this computer” turned on." (when) " That app has to be open, and the computer awake." })),
+        "Codex" => (Some(html! { "With our plugin, type " code { "$" } " and choose " b { "picks" } "." }), Some(html! { "Codex has " (tasks("https://learn.chatgpt.com/docs/automations")) ", under Scheduled in the ChatGPT desktop app." (when) " That app has to be running, and the computer on. OpenAI’s page doesn’t say if our tools work there, so try it once." })),
+        "Claude Desktop" => (None, Some(html! { "On paid plans, Claude has " (tasks("https://claude.com/docs/cowork/scheduled-tasks")) ", under Scheduled. Turn on “Require this computer”." (when) " Claude Desktop has to be open, and the computer awake." })),
+        _ => (None, None),
+    };
+    html! { section.tint.cols.even #ask_it { div.stack { div { h2 { "What to say to it" } p { @match today {
             _ if s.began.is_none() => { "Once a day, after you’ve " a href="/league" { "started the league" } "." }
             Some(r) if r.own(&p.id).is_some() => { "It’s in for today. The next sheet is made tomorrow at " (hour(s.time)) ", New York time." }
             Some(r) if r.shut() > now => { "It hasn’t handed in today. It has until " b.nb { (time::clock(r.shut())) } ", New York time." }
             Some(_) => { "Today’s games have started. The next sheet is made tomorrow at " (hour(s.time)) ", New York time." }
             None => { "Once a day, after the sheet is made at " (hour(s.time)) ", New York time." }
         } } }
-        (copy(SAY, "what to say"))
-        @match program {
-            "Claude Code" => { p.sm { "With our plugin, " code { "/" (env!("CARGO_PKG_NAME")) ":picks" } " does the same." } p.sm { "Every day by itself? Claude’s desktop app has " (tasks("https://code.claude.com/docs/en/desktop-scheduled-tasks")) ": in Code, under Scheduled, with “Only on this computer” turned on." (when) " That app has to be open, and the computer awake." } }
-            "Codex" => { p.sm { "With our plugin, type " code { "$" } " and choose " b { "picks" } "." } p.sm { "Every day by itself? Codex has " (tasks("https://learn.chatgpt.com/docs/automations")) ", under Scheduled in the ChatGPT desktop app." (when) " That app has to be running, and the computer on. OpenAI’s page doesn’t say if our tools work there, so try it once." } }
-            "Claude Desktop" => p.sm { "Every day by itself? On paid plans, Claude has " (tasks("https://claude.com/docs/cowork/scheduled-tasks")) ", under Scheduled. Turn on “Require this computer”." (when) " Claude Desktop has to be open, and the computer awake." },
-            _ => {}
-        }
+        (words())
+        @if let Some(x) = plugin { p.sm { (x) } } }
+        @if let Some(x) = daily { div.stack.tight { h3 { "Every day by itself?" } p.sm { (x) } } }
     } }
 }
 async fn who(State(e): State<App>, h: HeaderMap, Path(id): Path<String>) -> Response {
@@ -413,20 +420,21 @@ async fn add(State(e): State<App>, h: HeaderMap) -> Response {
     // Someone connects their first one in another window, and finds it here when they come back.
     shell("Add an AI", "league", if mine.is_empty() { 3 } else { 20 }, html! { div.stack.wide {
         div { h1 { "Add an AI" } p { "One of your own, or a model that the app asks for you." } }
-        section.stack #own { div { h2 { "Your own agents" } p { "No key, and nothing to pay here. Once a day you ask it for its picks, and it hands them in itself." } }
+        div.cols.even.wide { section.stack #own { div { h2 { "Your own agents" } p { "No key, and nothing to pay here. Once a day, you ask it for its picks." } }
             @if mine.is_empty() { p { "None is connected yet. For Claude Code, paste this in " (if cfg!(windows) { "Command Prompt" } else { "a terminal" }) ", and then start Claude Code. It shows up here by itself." } (pages::way()) p { "Codex, Claude Desktop and all the others are under " a href="/agents" { "Your agents" } "." } }
             @else { ul.list { @for (who, name, id) in &mine { li.split.level { span.side { (faces::agent(id.as_ref().unwrap_or(&plain(name, |_| false)), Mood::Calm).svg("")) div { b { (name) } p.sm.mut { (match who { Who::Program(_) => "Connected to this app", Who::Seat(_) => "Has an account under Your agents" }) } } }
                 @if let Some(id) = id { a.nb href={ "/league/who/" (id) } { "In the league" } } @else { button.btn.small type="button" data-do="/api/league/agent" data-body=(json!(who)) { "Add" span.sr { " " (name) } } } } } }
                 p.sm.mut { "Another one? Connect it under " a href="/agents" { "Your agents" } ", and it shows up here." } } }
         section.stack #services { div { h2 { "A model the app asks for you" } p { "It plays every day the app is open. Nothing is asked and nothing is spent until you’ve picked a model and seen what a day costs." } }
             ul.list { @for s in &SERVICES { li.split { div { h3.mid { a href={ "/league/add/" (s.id) } { (s.name) } } p { (s.about) } } @if have.contains(s.id) { span.sm.mut.nb { "You have a key" } } @else if s.id == "openrouter" { span.sm.mut.nb { "The easiest one" } } } } }
-            p.sm.mut { "Claude Max, Ultra and Team plans come with " a href="https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers" target="_blank" rel="noopener noreferrer" { "monthly credit for Claude’s API" } ". Claim it, make a key, and use " a href="/league/add/anthropic" { "Anthropic" } " here." } }
+        } }
         p { a href="/league" { "Back to the league" } }
     } })
 }
 #[derive(Deserialize)]
 struct Find { #[serde(default)] q: String }
-fn paste(s: &Service) -> Html { html! { section.stack { div { h2 { "Your " (s.name) " key" } p { a href=(s.keys) target="_blank" rel="noopener noreferrer" { "Make one at " (s.name) } ", and paste it here. If you can give it a spending limit there, do: then not even a mistake of ours can cost you more." } }
+fn paste(s: &Service) -> Html { html! { section.stack { div { h2 { "Your " (s.name) " key" } p { a href=(s.keys) target="_blank" rel="noopener noreferrer" { "Make one at " (s.name) } ", and paste it here. If you can give it a spending limit there, do: then not even a mistake of ours can cost you more." }
+        @if s.id == "anthropic" { p { "Max, Ultra and Team plans come with " a href="https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers" target="_blank" rel="noopener noreferrer" { "monthly credit for Claude’s API" } ". Claim it, and then make the key." } } }
     form.row.narrow data-do="/api/league/key" data-clear data-body=(json!({ "service": s.id })) autocomplete="off" { label.grow { "Key" input type="password" data-j="key" required autocomplete="off" autocapitalize="off" spellcheck="false"; } button.btn.go type="submit" { "Use this key" } }
     p.sm.mut { "We try it with a question that costs nothing. Then it goes into this computer’s password store, it’s only ever sent to " (s.name) ", and no page shows it again." } } } }
 fn two() -> Html { html! { label { "Going in" span.unit { i { "$" } input data-j="in:num" inputmode="decimal" autocomplete="off" required; } } label { "Coming out" span.unit { i { "$" } input data-j="out:num" inputmode="decimal" autocomplete="off" required; } } } }
@@ -550,10 +558,12 @@ mod tests {
         let t = page(&s, 2_000_001);
         assert!(t.contains("+$93.28") && t.contains("+$66.66") && t.contains(" each."), "{t}");
         let t = post(&s, "x");
-        assert!(t.contains("same games, real prices") && t.contains(&format!("sealed: {}\nClaude Code at 7:00 PM picked later, at the prices of that moment.", code(&s.rounds[1].hands[0].seal))), "{t}");
+        assert!(t.contains("same games, real prices") && t.contains(&format!("sealed: {}\nPicked later, at the prices of that moment: Claude Code at 7:00 PM.", code(&s.rounds[1].hands[0].seal))), "{t}");
         // The picture says it too, next to its name and nobody else's.
         let marked = |s: &Season| serde_json::from_str::<serde_json::Value>(&card(s, &[])).unwrap()["rows"].as_array().unwrap().iter().filter(|r| r["record"].as_str().unwrap().ends_with(", picked later")).map(|r| r["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(marked(&s), ["Claude Code"]);
+        let first = { let mut s = s.clone(); for r in &mut s.rounds { r.results.clear() } card(&s, &[]) };
+        assert!(first.contains(", made later\"") && first.matches("later").count() == 1, "{first}");
         // Handed in while the others were still thinking: nobody knew more than anybody.
         let early = { let mut s = joined(); s.rounds[1].hands[0].answer.at = 9; s };
         assert!(after(&early, &early.rounds[1]).is_none() && marked(&early).is_empty() && page(&early, 600).contains("In at 7:00 PM"));
