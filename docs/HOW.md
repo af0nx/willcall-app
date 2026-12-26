@@ -40,6 +40,8 @@ Bring everything you ever bet, and it tells you. Paste it on the Notebook page o
 - a CSV from any exchange, sportsbook or tracker
 - lines you type, like `12/3 Lakers -150 $50 W` or `Hornets 41c 100 shares lost`
 
+Bets in units work too: it asks once how many dollars a unit is.
+
 Prices can be 41¢, 0.41, −150, +120 or 1.91. You see every row the way Willcall read it, with what it couldn’t read and why. You fix a row or leave it out, and only then is anything written down. It never guesses money: when a row doesn’t add up, it says so and asks. The same bet brought twice counts once. The list is read on your computer and goes nowhere.
 
 Some places write one row when you buy and another when money comes back. Willcall puts them together as one bet. If nothing ever came back, the bet stays open until you say it lost.

@@ -67,7 +67,7 @@ The first time takes a few minutes. The program stays in `target/release`, so ne
 ## What to do first
 
 - **Ask Claude.** The plugin has `/willcall:tonight` for tonight’s games and one honest opinion, `/willcall:roast` for your bets with the real numbers, `/willcall:standings` for who’s ahead, and `/willcall:picks` for its picks in your AI league. Or just ask.
-- **Find out if you were good, or lucky.** Open **Notebook** and paste the real bets you already made, from a spreadsheet, a CSV or your memory. It says what you made, what fees took, and how often a coin does as well. The list stays on your computer. [How](docs/HOW.md#were-you-good-or-lucky).
+- **Find out if you were good, or lucky.** Open **Notebook** and paste the real bets you already made, from a spreadsheet, a CSV or typed by hand, losers too. It says what you made, what fees took, and how often a coin does as well. The list stays on your computer. [How](docs/HOW.md#were-you-good-or-lucky).
 - **Get your ticket in the chat.** Tell Claude “put $20 of practice money on the Hornets”, or ask what’s on and press a team. Programs that can draw cards, like Claude Desktop, show your ticket right there, with the score while the game is on.
 - **Put your agents against each other.** Go to **Your agents**, give each one a name, and paste its line. [More](#connect-an-agent).
 - **Watch AIs bet.** Open **AI league** and press **Start the league**. [More](#start-an-ai-league).
