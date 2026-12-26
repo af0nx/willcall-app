@@ -66,6 +66,15 @@ fn ticker(s: &str) -> Option<(Option<usize>, Option<i64>, Vec<(usize, usize)>, S
     // Two markets on one game share the middle, and two answers to one question share all but the end.
     Some((league, day, teams, if day.is_some() && !pair.is_empty() { b.to_string() } else { p[..p.len().min(2)].join("-") }))
 }
+/// Who a market's short name is about: “Hornets” for KXNBAGAME-26DEC23CHAORL-CHA, the letters it uses for a team we don't know, and all of it when it isn't about a team.
+pub fn called(s: &str) -> Option<String> {
+    let (league, ..) = ticker(s)?;
+    let p: Vec<&str> = s.trim().split('-').collect();
+    let end = p.last().copied().filter(|e| p.len() == 3 && !e.is_empty() && e.chars().all(|c| c.is_ascii_uppercase()) && p[1].get(7..).is_some_and(|m| m.contains(e)));
+    let Some(end) = end else { return Some(s.trim().into()) };
+    let team = KNOWN.get(end.to_lowercase().as_str()).and_then(|l| l.iter().find(|x| x.0 == By::Tag && Some(x.1) == league)).and_then(|x| TEAMS[x.1].1.split('|').nth(x.2)?.split(':').nth(1)?.split(',').next());
+    Some(team.map_or_else(|| end.into(), |t| t.split(' ').map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")))
+}
 
 /// All we know about one bet.
 #[derive(Clone, Copy, Debug, Default)]
@@ -153,6 +162,11 @@ mod tests {
         assert_eq!(say(&[c(d - 1, "", "Bills", ""), c(d + 5, "", "Bills -3", ""), c(d + 6, "", "Bills", ""), c(d - 2, "", "Bills", "")]), "aabc");
         // Without a day, one team is one game.
         assert_eq!(say(&[c(0, "", "Hornets", ""), c(0, "", "Hornets", ""), c(0, "", "Magic", "")]), "aab");
+    }
+    #[test]
+    fn a_code_says_who_its_about() {
+        let c = |s: &str| called(s).unwrap_or_default();
+        assert_eq!([c("KXNBAGAME-26DEC23CHAORL-CHA"), c("KXMLBGAME-26JUL081940BOSCWS-CWS"), c("KXNCAAMBGAME-26DEC23DUKEUNC-DUKE"), c("KXFED-26DEC-T4.25"), c("KXNBAGAME-26DEC23PORLAL-POR"), c("Lakers"), c("Kansas-City")], ["Hornets", "White Sox", "DUKE", "KXFED-26DEC-T4.25", "Trail Blazers", "", ""].map(String::from));
     }
     #[test]
     fn names_we_dont_know_are_compared_by_their_words() {
