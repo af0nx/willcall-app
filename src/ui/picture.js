@@ -25,11 +25,11 @@ export function stamp(c, text, x, y, size = 50, color = '#9c1c43') {
 }
 /** The biggest size, up to `size`, at which the text fits. */
 const fit = (c, text, w, size) => { for (; size > 40; size -= 6) { c.font = `850 ${size}px ${DISPLAY}`; if (c.measureText(text).width <= w) break; } return size; };
-/** What every picture has around the ticket: the awning, our name, and that the money is made up. `p`: `app`, and `me`, the face of whoever posts it. */
+/** What every picture has around the ticket: the awning, our name, and that the money is made up. `p`: `app`, `me`, the face of whoever posts it, and `top` and `low` for a picture that isn't about practice. */
 export function frame(c, p) {
   const W = 1080, H = 1350, x = 54; c.fillStyle = VELVET; c.fillRect(0, 0, W, H); c.fillStyle = '#430b1e'; for (let i = 0; i <= W; i += 45) { c.beginPath(); c.arc(i, 0, 22.5, 0, Math.PI); c.fill(); }
   c.save(); c.translate(x + 2, 62); c.scale(1.35, 1.35); c.fillStyle = GOLD; c.fill(new Path2D('M4 5H44V24L34.5 44L24 26L13.5 44L4 24Z')); c.fillStyle = VELVET; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(9.5 + i * 7.25, 13, 1.9, 0, 7); c.fill(); } c.restore();
-  say(c, p.app, x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right'); say(c, 'None of this is real money. Prices from Polymarket US.', x, H - 38, `450 28px ${TEXT}`, '#f3d3dc'); face(c, p.me, W - x - 56, H - 78, 56);
+  say(c, p.app, x + 80, 116, `850 62px ${DISPLAY}`, '#fff'); say(c, p.top ?? 'Practice money, real prices', W - x, 112, `600 30px ${TEXT}`, '#f3d3dc', 'right'); say(c, p.low ?? 'None of this is real money. Prices from Polymarket US.', x, H - 38, `450 28px ${TEXT}`, '#f3d3dc'); face(c, p.me, W - x - 56, H - 78, 56);
 }
 /** The whole thing, 1080 by 1350. */
 export function draw(c, p) {
@@ -42,9 +42,9 @@ export function draw(c, p) {
   say(c, p.foot, in_, top + h - 40, `450 29px ${TEXT}`, MUT, 'left', wide); stamp(c, p.stamp, W - in_ - 150, tear - 74, 50);
 }
 /** Draws it on the page's canvas, and makes its buttons work. */
-export async function start(canvas) {
-  const p = JSON.parse(canvas.dataset.picture), file = () => new Promise((r) => canvas.toBlob(r, 'image/png')), $ = (s) => document.querySelector(s), told = (t, bad) => { const l = $('#say'), x = document.createElement('p'); x.textContent = t; if (bad) x.className = 'bad'; l.append(x); setTimeout(() => x.remove(), 5000); };
-  await Promise.all([`800 80px Display`, `850 80px Display`, `450 30px Text`, `650 30px Text`].map((f) => document.fonts.load(f))).catch(() => {}); draw(canvas.getContext('2d'), p); canvas.dataset.ready = 'yes';
+export async function start(canvas, paint = draw, p = JSON.parse(canvas.dataset.picture)) {
+  const file = () => new Promise((r) => canvas.toBlob(r, 'image/png')), $ = (s) => document.querySelector(s), told = (t, bad) => { const l = $('#say'), x = document.createElement('p'); x.textContent = t; if (bad) x.className = 'bad'; l.append(x); setTimeout(() => x.remove(), 5000); };
+  await Promise.all([`800 80px Display`, `850 80px Display`, `450 30px Text`, `650 30px Text`].map((f) => document.fonts.load(f))).catch(() => {}); paint(canvas.getContext('2d'), p); canvas.dataset.ready = 'yes';
   $('[data-picture-save]').onclick = async () => { const a = document.createElement('a'), u = URL.createObjectURL(await file()); a.href = u; a.download = `${p.app} ${p.name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); told('Saved with your downloads.'); };
   // Safari wants the promise itself, and not the picture a moment later.
   $('[data-picture-copy]').onclick = () => Promise.resolve().then(() => navigator.clipboard.write([new ClipboardItem({ 'image/png': file() })])).then(() => told('Copied. Paste it where you like.'), () => told('This browser can’t copy pictures. Save it instead.', true));

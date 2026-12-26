@@ -50,3 +50,5 @@ document.querySelector('.bar nav [aria-current]')?.scrollIntoView({ block: 'near
 document.addEventListener('keydown', (e) => { if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea, dialog')) return; e.preventDefault(); const s = document.querySelector('main [name=q]'); if (s) { s.focus(); s.select(); } else location.href = '/markets?find'; });
 if (location.search === '?find') document.querySelector('main [name=q]')?.focus();
 const p = document.querySelector('canvas[data-picture]'); if (p) import('/ui/picture.js').then((m) => m.start(p));
+if (document.querySelector('[data-bring]')) import('/ui/bring.js');
+const q = document.querySelector('canvas[data-verdict]'); if (q) import('/ui/verdict.js').then((m) => m.show(q));

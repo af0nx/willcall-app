@@ -15,7 +15,7 @@ impl Gap {
     /// The end of “2 bets …”.
     pub fn why(self) -> &'static str { match self {
         Gap::During => "bought after the game started", Gap::Late => "written down after the game started", Gap::Early => "sold before the game started", Gap::Closed => "had no price then, because Willcall was closed or couldn’t reach Polymarket", Gap::Thin => "had buyers and sellers too far apart to call it a price",
-        Gap::Moved => "had a start that moved", Gap::Off => "ended at neither $0 nor $1, like a game that’s called off", Gap::Other => "had no game with a start", Gap::Hand => "written in by hand, so Willcall never saw a price", Gap::Old => "from before Willcall kept that price",
+        Gap::Moved => "had a start that moved", Gap::Off => "ended at neither $0 nor $1, like a game that’s called off", Gap::Other => "had no game with a start", Gap::Hand => "written in by hand or from a list, so Willcall never saw a price", Gap::Old => "from before Willcall kept that price",
     } }
 }
 /// The last price before the game, for the side that was bought.

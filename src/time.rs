@@ -1,7 +1,7 @@
 //! Just enough date handling for the feeds we read. Times are milliseconds since 1970.
 pub fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 /// Days since 1970 of a calendar date.
-fn days(y: i64, m: i64, d: i64) -> i64 {
+pub fn days(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let e = y.div_euclid(400);
     let (yoe, mp) = (y - e * 400, (m + 9) % 12);

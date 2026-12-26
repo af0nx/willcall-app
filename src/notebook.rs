@@ -1,24 +1,27 @@
 //! The notebook: bets people made themselves on Polymarket's own site or app, written down here by them or by an agent they told.
 //! Willcall follows the price and how it ends, and knows nothing else about them. Nothing in this file can send an order, and practice never touches it.
-use crate::{agents, exchange::FEE, market::{CATS, Cat, EPS, Event, Line, View, cat, clean, lock}, office::{App, Out, Press, read, say, write}, orders::{Clock, Target, cents, count, fee, money}, pages::{self, gain, shell, stamp, stranger}, passkey::secret, place, results::{Past, Tale, Verdict, random, verdict}, scores::{self, cell, day}, start::{Beat, Gap, Kick, beat, told}, time, welcome};
+use crate::{agents, bring::{self, Row}, brought, exchange::FEE, honest::{self, Answer, Bet}, market::{CATS, Cat, EPS, Event, Line, View, cat, clean, lock}, office::{App, Out, Press, read, say, write}, orders::{Clock, Target, cents, count, fee, money}, pages::{self, gain, shell, stamp, stranger}, passkey::secret, place, results::{Past, Tale, Verdict, random, verdict}, same::{self, Clue}, scores::{self, cell, day}, start::{Beat, Gap, Kick, beat, told}, time, welcome};
 use axum::{Json, Router, extract::{Path, Query, State}, http::{HeaderMap, header}, response::{IntoResponse, Response}, routing::{get, post}};
 use maud::{Html, html};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::{BTreeSet, HashMap}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeSet, HashMap}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}}};
 
 const FILE: &str = "notebook.json";
 /// The whole file is written again at every change, so it can't grow forever.
-const MOST: usize = 3000;
+pub const MOST: usize = 10_000;
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Sale { shares: f64, /* after the fee */ got: f64, fee: f64, at: i64 }
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 struct End { /* what a share paid. None: they had sold all of it */ paid: Option<f64>, at: i64, /* they said so, and Polymarket didn't */ told: bool }
+/// What only the list a bet came from can say about it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+struct Listed { /* days since 1970 */ day: Option<i64>, /* an id of ours, or a name */ sport: String, live: Option<bool>, /* it said the fee */ fee: bool, /* the price as it was written */ odds: String, /* the list's own name for the bet */ id: String }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Entry {
     id: String, #[serde(flatten)] to: Target, /* the agent that wrote it. Empty: the person did */ by: String, /* the person changed it since */ #[serde(default)] fixed: bool,
     shares: f64, /* of a share, before the fee */ price: f64, /* all of it, fee included */ cost: f64, fee: f64, /* bought by waiting in line */ line: bool, /* when it was written down */ at: i64, /* bought after the game started */ during: bool,
-    #[serde(default)] kick: Kick, #[serde(default)] sales: Vec<Sale>, #[serde(default)] end: Option<End>,
+    #[serde(default)] kick: Kick, #[serde(default)] sales: Vec<Sale>, #[serde(default)] end: Option<End>, #[serde(default, skip_serializing_if = "Option::is_none")] list: Option<Listed>,
 }
 /// How many, the way they said it: shares, or dollars with the fee in them.
 #[derive(Clone, Copy)]
@@ -36,8 +39,23 @@ impl Entry {
         if !(0.01..=1_000_000.0).contains(&shares) { return Err("Say how many: from 0.01 to 1,000,000 shares.".into()) }
         let f = right_away(to.rate, shares, p, line);
         let cost = match much { Much::Shares(_) => cent(shares * p) + f, Much::Dollars(usd) => cent(usd) };
-        Ok(Entry { id: secret()[..12].into(), to, by: by.into(), fixed: false, shares, price: p, cost, fee: f, line, at: now, during, kick: Kick::default(), sales: vec![], end: None })
+        Ok(Entry { id: secret()[..12].into(), to, by: by.into(), fixed: false, shares, price: p, cost, fee: f, line, at: now, during, kick: Kick::default(), sales: vec![], end: None, list: None })
     }
+    /// One row of a list the person brought and said yes to. Its fee is what the list says, so nothing is added.
+    fn listed(r: &Row, by: &str, now: i64) -> Entry {
+        let title = if r.game.is_empty() { r.name() } else { &r.game };
+        let to = Target { cat: cat(&r.sport).map_or("", |c| c.id).into(), league: String::new(), event: format!("list:{}", title.to_lowercase()), slug: String::new(), title: title.into(), pick: r.name().into(), long: true, start: 0, rate: 0.0, tick: 0.01, game: false };
+        let mut x = Entry { id: secret()[..12].into(), to, by: by.into(), fixed: false, shares: r.shares, price: r.price, cost: r.cost, fee: r.fee.unwrap_or(0.0), line: false, at: now, during: r.live == Some(true), kick: Kick::default(), sales: vec![], end: None, list: Some(Listed { day: r.day, sport: r.sport.clone(), live: r.live, fee: r.fee.is_some(), odds: r.odds.clone(), id: r.id.clone() }) };
+        x.close(r, now);
+        x
+    }
+    /// How a row says it ended. A list has days and no hours, so it's written down as noon.
+    fn close(&mut self, r: &Row, now: i64) {
+        let at = r.day.map_or(now, |d| d * 86_400_000 + 17 * 3_600_000);
+        match r.end { bring::End::Open => {} bring::End::Paid(p) => self.finish(p, true, at), bring::End::Sold(got) => { self.sales.push(Sale { shares: self.left(), got, fee: 0.0, at }); self.end = Some(End { paid: None, at, told: false }) } }
+    }
+    fn day(&self) -> Option<i64> { match &self.list { Some(l) => l.day, None if self.to.slug.is_empty() => bring::dated(&self.to.title, time::et(self.at).n), None => Some(time::et(if self.to.game { self.to.start } else { self.at }).n) } }
+    fn clue(&self) -> Clue<'_> { Clue { day: self.day(), game: &self.to.title, pick: if self.to.pick == self.to.title { "" } else { &self.to.pick }, sport: self.list.as_ref().map_or(&self.to.cat, |l| &l.sport), event: if self.list.is_some() { "" } else { &self.to.event }, alone: self.list.is_none() && (self.day().is_none() || !self.to.slug.is_empty() && !self.to.game) } }
     fn left(&self) -> f64 { (self.shares - self.sales.iter().map(|s| s.shares).sum::<f64>()).max(0.0) }
     fn back(&self) -> f64 { self.sales.iter().map(|s| s.got).sum() }
     fn sell(&mut self, shares: f64, price: f64, line: bool, now: i64) -> Result<f64, String> {
@@ -88,37 +106,70 @@ impl Entry {
     }
     fn how(&self) -> &'static str { match self.end { None => "still open", Some(End { paid: None, .. }) => "sold", Some(End { paid: Some(p), .. }) => if p > 0.995 { "won" } else if p < 0.005 { "lost" } else { "paid part" } } }
 }
-/// Everything that ended, oldest first.
-fn over(l: &[Entry]) -> Vec<Past> { let mut l: Vec<Past> = l.iter().filter_map(|x| x.past(place::pace())).collect(); l.sort_by_key(|p| p.end); l }
+/// Everything that ended, oldest first. A list says a team and a day at most, so what's on one game is found by its names.
+fn bets(l: &[Entry]) -> Vec<Bet> {
+    let l: Vec<(&Entry, Past)> = l.iter().rev().filter_map(|x| Some((x, x.past(place::pace())?))).collect();
+    let spots = if l.iter().any(|x| x.0.list.is_some()) { same::spots(&l.iter().map(|x| x.0.clue()).collect::<Vec<_>>()) } else { l.iter().map(|x| same::Spot { event: x.1.event.clone(), sport: x.0.to.cat.clone(), named: true, ..same::Spot::default() }).collect() };
+    let mut o: Vec<Bet> = l.into_iter().zip(spots).map(|((x, mut p), s)| {
+        if x.list.is_some() && !s.market.is_empty() { (p.slug, p.pick) = (format!("{} {}", s.event, s.market), s.side) }
+        p.event = s.event;
+        Bet { past: p, day: x.day(), sport: s.sport, live: x.list.as_ref().map_or(x.to.game.then_some(x.during), |l| l.live), fee: x.list.as_ref().is_none_or(|l| l.fee), named: s.named }
+    }).collect();
+    o.sort_by_key(|b| b.past.end);
+    o
+}
+fn over(l: &[Entry]) -> Vec<Past> { bets(l).into_iter().map(|b| b.past).collect() }
 
 /* ---------- the file ---------- */
 #[derive(Serialize, Deserialize, Default)]
 struct Pages { v: u32, list: Vec<Entry> }
-type Chance = Arc<(Vec<f64>, Beat)>;
+type Chance = Arc<(Vec<Past>, Vec<f64>, Beat)>;
+/// Files with bets from a list in them. An older version would open one, forget what the list said, and count games wrong.
+const LISTS: u32 = 2;
 #[derive(Default)]
-pub struct Notes { /* newest first */ list: Mutex<Vec<Entry>>, /* the long side's price, when the app last looked at it */ now: Mutex<HashMap<String, f64>>, asked: Mutex<HashMap<String, i64>>, /* what chance does with exactly these bets */ dice: Mutex<(String, Chance)> }
+pub struct Notes { /* newest first */ list: Mutex<Vec<Entry>>, /* the long side's price, when the app last looked at it */ now: Mutex<HashMap<String, f64>>, asked: Mutex<HashMap<String, i64>>, /* goes up with every change, so what takes long is only counted once */ turn: AtomicU64, /* what chance does with exactly these bets */ dice: Mutex<Option<(u64, Chance)>>, answer: Mutex<Option<(u64, Arc<Answer>)>>, /* rows that wait for a yes */ pub desk: brought::Desk }
 impl Notes {
-    pub fn load(&self) -> Result<(), String> { let p = read::<Pages>(FILE)?.unwrap_or_default(); if p.v > 1 { return Err(format!("{}: {}", place::folder().join(FILE).display(), crate::office::LATER)) } *lock(&self.list) = p.list; Ok(()) }
-    fn see(&self) -> Vec<Entry> { lock(&self.list).clone() }
+    pub fn load(&self) -> Result<(), String> { let p = read::<Pages>(FILE)?.unwrap_or_default(); if p.v > LISTS { return Err(format!("{}: {}", place::folder().join(FILE).display(), crate::office::LATER)) } *lock(&self.list) = p.list; self.desk.load() }
+    /// The bets, and how many changes there were before them.
+    fn snap(&self) -> (u64, Vec<Entry>) { let l = lock(&self.list); (self.turn.load(Relaxed), l.clone()) }
+    fn see(&self) -> Vec<Entry> { self.snap().1 }
     /// Nothing counts until it's on disk.
     fn change<T>(&self, f: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>) -> Result<T, String> {
         let mut l = lock(&self.list);
-        let (mut new, bytes) = (l.clone(), |l: &[Entry]| serde_json::to_vec(&json!({ "v": 1, "list": l })).unwrap_or_default());
+        let (mut new, bytes) = (l.clone(), |l: &[Entry]| serde_json::to_vec(&Pages { v: if l.iter().any(|x| x.list.is_some()) { LISTS } else { 1 }, list: l.to_vec() }).unwrap_or_default());
         let r = f(&mut new)?;
         let b = bytes(&new);
-        if b != bytes(&l) { tokio::task::block_in_place(|| write(FILE, &b)).map_err(|_| "We couldn’t write that to disk, so nothing changed in your notebook.")?; *l = new }
+        if b != bytes(&l) { tokio::task::block_in_place(|| write(FILE, &b)).map_err(|_| "We couldn’t write that to disk, so nothing changed in your notebook.")?; *l = new; self.turn.fetch_add(1, Relaxed); }
         Ok(r)
     }
     fn one<T>(&self, id: &str, f: impl FnOnce(&mut Entry) -> Result<T, String>) -> Result<T, String> { self.change(|l| f(l.iter_mut().find(|x| x.id == id).ok_or("That bet isn’t in your notebook anymore.")?)) }
     fn put(&self, x: Entry) -> Result<(), String> { self.change(|l| { if l.len() >= MOST { return Err(format!("Your notebook has {} bets, which is all it can hold. Download it as a CSV and remove some old ones first.", count(MOST as f64))) } l.insert(0, x); Ok(()) }) }
     fn worth(&self, x: &Entry) -> Option<f64> { lock(&self.now).get(&x.to.slug).map(|p| if x.to.long { *p } else { 1.0 - p }) }
-    fn judge(&self, l: &[Entry]) -> (Vec<Past>, Verdict, Beat) {
-        let past = over(l);
-        let key = serde_json::to_string(&past).unwrap_or_default();
-        let dice = { let mut d = lock(&self.dice); if d.0 != key || d.1.0.is_empty() { *d = (key, Arc::new((random(&past), beat(&past)))) } d.1.clone() };
+    /// What these bets did, and what chance does with them. `turn` says which change they're from, so it's only counted once.
+    fn judge(&self, turn: u64, l: &[Entry]) -> (Chance, Verdict) {
+        let c = { let mut d = lock(&self.dice); match d.as_ref().filter(|x| x.0 == turn) { Some(x) => x.1.clone(), None => { let past = over(l); let (r, b) = (random(&past), beat(&past)); let c: Chance = Arc::new((past, r, b)); *d = Some((turn, c.clone())); c } } };
         let down = l.iter().filter(|x| x.end.is_none()).filter_map(|x| Some(x.cost - x.back() - self.worth(x)? * x.left())).sum();
-        let v = verdict(&past, &dice.0, down, 1);
-        (past, v, dice.1.clone())
+        let v = verdict(&c.0, &c.1, down, 1);
+        (c, v)
+    }
+    /// Good, or lucky? With thousands of bets it takes a moment, so this is only counted once too. And how many are still open.
+    pub fn answer(&self) -> (Arc<Answer>, usize) {
+        let ((turn, l), mut a) = (self.snap(), lock(&self.answer));
+        let x = match a.as_ref().filter(|x| x.0 == turn) { Some(x) => x.1.clone(), None => { let x = Arc::new(tokio::task::block_in_place(|| honest::answer(&bets(&l)))); *a = Some((turn, x.clone())); x } };
+        (x, l.iter().filter(|x| x.end.is_none()).count())
+    }
+    /// Every bet by what makes it the same one if it's brought again: this file's name for it, that key, the list's name for it, and if it's still open.
+    pub fn known(&self) -> Vec<(String, String, String, bool)> { lock(&self.list).iter().rev().map(|x| (x.id.clone(), bring::key(x.day(), &x.to.pick, x.cost / x.shares, x.cost), x.list.as_ref().map_or(String::new(), |l| l.id.clone()), x.end.is_none())).collect() }
+    /// The rows of a list they said yes to, all of them or none. `ends`: bets that were open here, and what the list says became of them.
+    pub fn bring(&self, new: &[(&Row, &str)], ends: &[(&str, &Row)], now: i64) -> Result<(), String> {
+        self.change(|l| {
+            if l.len() + new.len() > MOST { return Err(format!("Your notebook can hold {} bets. It has {}, and these are {} more. Leave some out, or download it as a CSV and remove some old ones.", count(MOST as f64), count(l.len() as f64), count(new.len() as f64))) }
+            for (id, r) in ends { if let Some(x) = l.iter_mut().find(|x| x.id == *id && x.end.is_none()) { x.close(r, now) } }
+            let mut all: Vec<Entry> = new.iter().rev().map(|(r, by)| Entry::listed(r, by, now)).collect();
+            all.append(l);
+            *l = all;
+            Ok(())
+        })
     }
     /// What Polymarket settled since then, for the first page.
     pub fn ended(&self, since: i64) -> Vec<Past> { over(&self.see().into_iter().filter(|x| x.end.is_some_and(|e| e.at > since && !e.told && e.paid.is_some())).collect::<Vec<_>>()) }
@@ -158,7 +209,7 @@ impl Fields { fn much(&self) -> Much { if self.unit == "dollars" { Much::Dollars
 #[derive(Deserialize)]
 struct Mine { cat: String, event: String, slug: String, long: bool, #[serde(flatten)] f: Fields }
 /// “100 shares of Hornets at 41¢. That’s $42.68 with Polymarket’s fee of $1.68.”
-fn wrote(x: &Entry) -> String { format!("{} shares of {} at {}. That’s {}{}.", count(x.shares), x.to.full(), cents(x.price), money(x.cost), if x.fee > 0.004 { format!(" with Polymarket’s fee of {}", money(x.fee)) } else { ", with no fee".into() }) }
+fn wrote(x: &Entry) -> String { format!("{} shares of {} at {}. That’s {}{}.", count(x.shares), x.to.full(), cents(x.price), money(x.cost), match (&x.list, x.fee > 0.004) { (None, true) => format!(" with Polymarket’s fee of {}", money(x.fee)), (Some(_), true) => format!(" with a fee of {}", money(x.fee)), (None, _) => ", with no fee".into(), _ => String::new() }) }
 fn begun(ev: &Event, now: i64) -> bool { ev.sport() && (ev.start <= now || ev.period.is_some()) }
 async fn add(State(e): St, _: Press, Json(b): Json<Mine>) -> Out {
     let ((ev, l), now) = (e.target(&b.cat, &b.event, &b.slug).await?, time::now());
@@ -218,17 +269,22 @@ pub async fn tool(e: &App, by: &str, a: &Value) -> Result<String, String> {
     Ok(format!("Written in the customer’s notebook, marked as written by you: {t} Nothing was bought or sold: this only remembers what they told you. Only they can fix or remove it, on the Notebook page."))
 }
 fn read_out(e: &App) -> String {
-    let l = e.notes.see();
+    let (turn, l) = e.notes.snap();
     if l.is_empty() { return "The customer’s notebook of real bets is empty. Real bets they made themselves on Polymarket go here, when they tell you about one.".into() }
-    let (past, v, b) = e.notes.judge(&l);
+    let (c, v) = e.notes.judge(turn, &l);
+    let (past, _, b) = &*c;
     let made: f64 = past.iter().map(|p| p.tale.made()).sum();
     let mut o = vec![format!("The customer’s notebook: real bets they made themselves on Polymarket, as they were written down. Willcall can’t see their account there, so bets nobody wrote down are missing. This isn’t practice money. {} finished: {} {}.", past.len(), if made < 0.0 { "lost" } else { "made" }, money(made.abs())), format!("{}. {}", scores::words(&v).0, scores::words(&v).1), format!("Against the last price: {} {}{}", b.says("they"), b.luck(1), b.out().map_or(String::new(), |x| format!(" {x}")))];
     for x in l.iter().take(40) {
         let p = x.past(place::pace());
-        o.push(format!("- {}: {} shares of {} ({}) at {}, {} in all with the fee. {}{}{}", time::date(x.at), count(x.shares), x.to.full(), x.to.title, cents(x.price), money(x.cost), match &p { Some(p) => format!("It {}, and {} came back.", ended(x), money(p.tale.back)), None => x.worth_now(e).map_or("Still open.".into(), |w| format!("Still open, worth about {} now.", money(w))) }, p.and_then(|p| told(&p.tale, "They")).map_or(String::new(), |t| format!(" {t}")), if x.by.is_empty() { String::new() } else { format!(" Written down by {}.", x.by) }));
+        o.push(format!("- {}: {} shares of {} ({}) at {}, {} in all with the fee. {}{}{}", x.on(), count(x.shares), x.to.full(), x.to.title, cents(x.price), money(x.cost), match &p { Some(p) => format!("It {}, and {} came back.", ended(x), money(p.tale.back)), None => x.worth_now(e).map_or("Still open.".into(), |w| format!("Still open, worth about {} now.", money(w))) }, p.and_then(|p| told(&p.tale, "They")).map_or(String::new(), |t| format!(" {t}")), if x.by.is_empty() { String::new() } else { format!(" Written down by {}.", x.by) }));
     }
     if l.len() > 40 { o.push("Older ones are on the Notebook page.".into()) }
     o.join("\n")
+}
+impl Entry {
+    /// Its day, the way people say it. A list can leave it out.
+    fn on(&self) -> String { match &self.list { Some(l) => l.day.map_or("No date".into(), |d| { let t = d * 86_400_000 + 17 * 3_600_000; if time::et(t).y == time::et(self.at).y { time::date(t) } else { format!("{}, {}", time::date(t), time::et(t).y) } }), None => time::date(self.at) } }
 }
 impl Entry { fn worth_now(&self, e: &App) -> Option<f64> { Some(e.notes.worth(self)? * self.left()) } }
 fn ended(x: &Entry) -> String { format!("{}{}", match x.how() { "sold" => "was sold", h => h }, if x.end.is_some_and(|e| e.told) { " (the customer said so)" } else { "" }) }
@@ -237,7 +293,7 @@ fn ended(x: &Entry) -> String { format!("{}{}", match x.how() { "sold" => "was s
 fn tag() -> Html { html! { span.cash.noted { "Real money, as written down" } } }
 fn author(x: &Entry) -> Html { html! { @if !x.by.is_empty() { p.sm { "Written down by an agent, “" (x.by) "”" @if x.fixed { ", and fixed by you" } "." } } } }
 /// Right away or in line, which is also how we know if there was a fee.
-fn way(name: &str, line: bool) -> Html { html! { label { (name) select data-j="how" { option value="now" selected[!line] { "Right away, with a fee" } option value="line" selected[line] { "By waiting in line, no fee" } } } } }
+fn way(x: Option<&Entry>, name: &str, line: bool) -> Html { html! { @if x.is_some_and(|x| x.list.is_some()) { input type="hidden" data-j="how" value="now"; } @else { label { (name) select data-j="how" { option value="now" selected[!line] { "Right away, with a fee" } option value="line" selected[line] { "By waiting in line, no fee" } } } } } }
 fn cost(p: Option<f64>, label: &str) -> Html { html! { label { (label) span.unit.after { i { "¢" } input data-j="price:cents" inputmode="decimal" autocomplete="off" required value=(p.map_or(String::new(), |p| cents(p).replace('¢', ""))); } } } }
 fn many() -> Html { html! { label.many { "How much you bought" span { input data-j="amount:num" inputmode="decimal" autocomplete="off" required placeholder="100"; select data-j="unit" aria-label="Shares or dollars" { option value="shares" { "shares" } option value="dollars" { "dollars in all" } } } } } }
 fn when(during: bool) -> Html { html! { label { "When you bought it" select data-j="when" { option value="before" selected[!during] { "Before the game started" } option value="during" selected[during] { "During the game" } } } } }
@@ -248,7 +304,7 @@ pub fn here(e: &App, ev: &Event, l: &Line, book: impl Fn(bool) -> Option<View>, 
         @if !have.is_empty() { ul { @for x in &have { li.sm { "In your notebook: " (count(x.shares)) " shares of " (x.to.pick) " at " (cents(x.price)) @if x.end.is_some() { ", " (ended(x).replace("the customer", "you")) } "." } } } }
         div.side-by { @for long in [true, false] { @let to = Target::new(ev, l, long); form.stack data-do="/api/notebook" data-clear data-body=(json!({ "cat": ev.cat, "event": ev.id, "slug": l.slug, "long": long })) { h3 { (to.pick) }
             div.each { (many()) (cost(book(long).and_then(|v| v.sell.first().map(|x| x.0)), "Price of a share, before the fee")) }
-            div.each { (way("How you bought it", false)) @if begun(ev, now) { (when(!ev.over())) } }
+            div.each { (way(None, "How you bought it", false)) @if begun(ev, now) { (when(!ev.over())) } }
             div { button.btn type="submit" { "Write it down" span.sr { ": " (to.pick) } } } } } }
         p.sm.mut { "Dollars are everything you paid, with the fee in it. For shares, Willcall adds Polymarket’s fee by itself." }
     } } }
@@ -259,10 +315,10 @@ fn forms(x: &Entry, now: Option<f64>) -> Html {
     let usual = Entry::new(x.to.clone(), "", Much::Shares(x.shares), x.price, x.line, false, 0).map_or(x.cost, |y| y.cost);
     html! { details { summary.small { (if x.end.is_none() { "Sold it, or something’s wrong?" } else { "Something’s wrong?" }) } div.stack.wide style="margin-top:14px" {
         @if x.end.is_none() {
-            form.stack data-do=(to("sell")) { h3 { "I sold it, or some of it" } div.each { label { "Shares you sold" input data-j="shares:num" inputmode="decimal" autocomplete="off" required value=(count(x.left()).replace(',', "")); } (cost(now, "Price of a share, before the fee")) } (way("How you sold it", false)) div { button.btn.small type="submit" { "Write the sale down" } } }
+            form.stack data-do=(to("sell")) { h3 { "I sold it, or some of it" } div.each { label { "Shares you sold" input data-j="shares:num" inputmode="decimal" autocomplete="off" required value=(count(x.left()).replace(',', "")); } (cost(now, "Price of a share, before the fee")) } (way(Some(x), "How you sold it", false)) div { button.btn.small type="submit" { "Write the sale down" } } }
             form.stack data-do=(to("end")) { h3 { "I know how it ended" } @if !x.to.slug.is_empty() { p.sm.mut { "Willcall asks Polymarket by itself. Only say it if that never comes, and it’s marked as told by you." } } (outcome(false)) div { button.btn.small type="submit" { "Write down how it ended" } } }
         }
-        form.stack data-do=(to("fix")) { h3 { "I wrote it down wrong" } div.each { label { "Shares you bought" input data-j="shares:num" inputmode="decimal" autocomplete="off" required value=(count(x.shares).replace(',', "")); } (cost(Some(x.price), "Price of a share, before the fee")) label { "Cost in all, if you know better" span.unit { i { "$" } input data-j="cost:num" inputmode="decimal" autocomplete="off" placeholder=(count(usual)) value=(if (x.cost - usual).abs() > 0.015 { count(x.cost).replace(',', "") } else { String::new() }); } } } div.each { (way("How you bought it", x.line)) @if x.to.game { (when(x.during)) } } div { button.btn.small type="submit" { "Fix it" } } }
+        form.stack data-do=(to("fix")) { h3 { "I wrote it down wrong" } div.each { label { "Shares you bought" input data-j="shares:num" inputmode="decimal" autocomplete="off" required value=(count(x.shares).replace(',', "")); } (cost(Some(x.price), "Price of a share, before the fee")) label { "Cost in all, if you know better" span.unit { i { "$" } input data-j="cost:num" inputmode="decimal" autocomplete="off" placeholder=(count(usual)) value=(if (x.cost - usual).abs() > 0.015 { count(x.cost).replace(',', "") } else { String::new() }); } } } div.each { (way(Some(x), "How you bought it", x.line)) @if x.to.game { (when(x.during)) } } div { button.btn.small type="submit" { "Fix it" } } }
         div.row { @if x.end.is_some_and(|e| e.told) || (x.end.is_none_or(|e| e.paid.is_none()) && !x.sales.is_empty()) { button.btn.small type="button" data-do=(to("undo")) { (if x.end.is_some_and(|e| e.told) { "Take back how it ended" } else { "Take back the last sale" }) } }
             button.btn.small.stop type="button" data-do=(to("remove")) data-ask={ "Remove " (count(x.shares)) " shares of " (x.to.pick) " from your notebook? Your bet at Polymarket stays as it is." } { "Remove" } }
     } } }
@@ -278,6 +334,9 @@ fn opened(x: &Entry, price: Option<f64>, now: i64) -> Html {
 }
 fn done(x: &Entry, p: &Past, now: i64) -> Html {
     let t = &p.tale;
+    if let Some(l) = &x.list { return html! { li.stack.tight { div.split { div { b { (x.to.pick) } @if x.to.title != x.to.pick { " " span.mut.sm { (x.to.title) } } } b.nb { (gain(t.made())) } }
+        p.sm.mut { (x.on()) ": " (x.how()) ". " (money(t.spent)) " at " @if l.odds.is_empty() { (cents((x.price * 1000.0).round() / 1000.0)) } @else { (l.odds) } @if t.fee > 0.004 { ", with " (money(t.fee)) " in fees" } ". " (money(t.back)) " came back." }
+        (author(x)) (forms(x, None)) } } }
     html! { li.stack.tight { div.split { div { b { (x.to.pick) } " " span.mut.sm { (x.to.title) } } b.nb { (gain(t.made())) } }
         p.sm.mut { (stamp(p.end, now)) ": " (x.how()) @if x.end.is_some_and(|e| e.told) { ". You said how it ended" } ". " (count(t.shares)) " shares at " (cents(x.price)) (if x.line { ", waited in line, for " } else { ", bought right away, for " }) (money(t.spent)) @if t.fee > 0.004 { ", with " (money(t.fee)) " in fees" } ". " (money(t.back)) " came back." }
         @if let Some(s) = told(t, "You") { p.sm { (s) } }
@@ -304,34 +363,42 @@ async fn search(e: App, q: String) -> Vec<Event> {
 async fn page(State(e): St, h: HeaderMap, Query(q): Query<Look>) -> Response {
     if !e.known(&h) { return stranger() }
     let found = if q.q.trim().is_empty() { None } else { Some(welcome::patient(search(e.clone(), q.q.clone())).await) };
-    let (l, now) = (e.notes.see(), time::now());
-    let (past, v, b) = e.notes.judge(&l);
+    let ((turn, l), now) = (e.notes.snap(), time::now());
+    let (c, v) = e.notes.judge(turn, &l);
+    let (past, _, b) = &*c;
     let (open, over): (Vec<&Entry>, Vec<&Entry>) = l.iter().partition(|x| x.end.is_none());
     let mut over: Vec<(&Entry, Past)> = over.into_iter().filter_map(|x| Some((x, x.past(place::pace())?))).collect();
     over.sort_by_key(|x| -x.1.end);
     let (made, said) = (past.iter().map(|p| p.tale.made()).sum::<f64>(), l.iter().filter(|x| x.end.is_some_and(|e| e.told)).count());
-    shell("Your notebook", "notebook", if l.iter().any(|x| x.end.is_none()) { 5 } else { 0 }, html! { div.stack.wide {
-        div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself on Polymarket. " (crate::place::NAME) " can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } @if !l.is_empty() { a.btn href="/notebook/csv" download { "Download as CSV" } } }
-        @if !l.is_empty() { dl.facts { div { dt { "won or lost, on what’s finished" } dd { (gain(made)) } } div { dt { "bets finished" } dd { (past.len()) } } div { dt { "paid in fees" } dd { (money(l.iter().map(|x| x.fee + x.sales.iter().map(|s| s.fee).sum::<f64>()).sum::<f64>())) } } div { dt { "paid for open bets" } dd { (money(open.iter().map(|x| x.cost).sum::<f64>())) } } } }
-        @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, &past, &v, &b)) } }
-        div.cols {
-            div.stack.wide {
-                section.stack { h2 { "Write a bet down" }
+    let first = l.is_empty();
+    // Open bets that came from a list have no price to follow, so nothing changes by itself.
+    let one = html! { section.stack { h2 { (if first { "Or write one bet down" } else { "Write a bet down" }) }
                     form.row method="get" action="/notebook" { label.grow { span.sr { "Find it" } input type="search" name="q" value=(q.q) placeholder="Team, city or topic"; } button.btn.go { "Find it" } }
                     @match &found { None => {}, Some(None) => p.note { (welcome::SLOW) }, Some(Some(f)) if f.is_empty() => p { "Nothing listed matches “" (q.q) "”. If it’s over, write it by hand." },
                         Some(Some(f)) => ul.list { @for ev in f { li.stack.tight { div.split { b { (ev.title) } @if ev.sport() { span.sm.mut.nb { (if ev.over() { "Over".into() } else if begun(ev, now) { "Playing now".into() } else { time::when(ev.start, now) }) } } } div.row { @for x in ev.lines.iter().take(4) { a href={ "/market/" (ev.cat) "/" (ev.id) "/" (x.slug) "#mine" } { (if ev.game || x.name.is_empty() { "Write it down" } else { &x.name }) } } } } } } }
                     details { summary { "It isn’t listed anymore: write it by hand" } form.stack data-do="/api/notebook/hand" data-clear style="margin-top:12px" {
                         div.each { label { "Game or question" input data-j="title" required maxlength="120" autocomplete="off" placeholder="Hornets at Magic, Dec 23"; } label { "What you bought" input data-j="pick" required maxlength="120" autocomplete="off" placeholder="Hornets"; } }
-                        div.each { (many()) (cost(None, "Price of a share, before the fee")) } (way("How you bought it", false)) (outcome(true)) div { button.btn type="submit" { "Write it down" } } p.sm.mut { "Willcall can’t check these, so they’re marked as told by you." } } }
-                }
+                        div.each { (many()) (cost(None, "Price of a share, before the fee")) } (way(None, "How you bought it", false)) (outcome(true)) div { button.btn type="submit" { "Write it down" } } p.sm.mut { "Willcall can’t check these, so they’re marked as told by you." } } }
+                } };
+    shell("Your notebook", "notebook", if l.iter().any(|x| x.end.is_none() && !x.to.slug.is_empty()) { 5 } else { 0 }, html! { div.stack.wide {
+        @if first { div { h1 { "Were you good, or lucky?" } p { "Bring the real bets you made yourself, and see what fees and luck did to them. " (crate::place::NAME) " can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } }
+        @else { div.till-top { div { h1 { "Your notebook" } p { "Real bets you made yourself. " (crate::place::NAME) " can’t see your account there, so it only knows what you write here. Nothing on this page buys or sells." } } a.btn href="/notebook/csv" download { "Download as CSV" } } }
+        (brought::waiting(&e))
+        @if !first { dl.facts { div { dt { "won or lost, on what’s finished" } dd { (gain(made)) } } div { dt { "bets finished" } dd { (count(past.len() as f64)) } } div { dt { "paid in fees" } dd { (money(l.iter().map(|x| x.fee + x.sales.iter().map(|s| s.fee).sum::<f64>()).sum::<f64>())) } } div { dt { "paid for open bets" } dd { (money(open.iter().map(|x| x.cost).sum::<f64>())) } } } }
+        @if !past.is_empty() { section.stack { div { h2 { "Next to your practice" } p { "Finished bets only. The two never mix, and neither counts for the other." } } (table(&e, past, &v, b)) } }
+        @if first { div.cols { (brought::door(true)) (brought::pictures()) } }
+        div.cols {
+            div.stack.wide {
+                (one)
                 @if !open.is_empty() { section.stack { h2 { "Open bets" } @for x in &open { (opened(x, e.notes.worth(x), now)) } } }
                 @if !over.is_empty() { section.stack { h2 { "Finished bets" } ul.list { @for (x, p) in over.iter().take(30) { (done(x, p, now)) } } @if over.len() > 30 { details { summary { "Older" } ul.list { @for (x, p) in over.iter().skip(30).take(170) { (done(x, p, now)) } } } } @if over.len() > 200 { p.sm.mut { "The older ones are in the CSV." } } } }
             }
             div.stack.wide {
                 @if l.is_empty() { section.tint.stack { h2 { "What it tells you" } ul.steps.dots { li { "What your bets made after fees." } li { "If you buy better than the price when the game starts. That says something after " (crate::start::GAMES) " games." } li { "If luck could explain your results." } } p { "An agent can write one down too. Tell it: “I bought 100 Hornets at 41¢.”" } } }
                 @else {
-                    section.tint.stack { @let w = scores::words(&v); h2 { (w.0) } p { (w.1) } p.sm.mut { "It only judges the bets that are written down. Leave out the losers, and it’s wrong." @if said > 0 { " You said how " (said) " of them ended." } } }
-                    (scores::bought(&b, 1, "you"))
+                    section.tint.stack { @let w = scores::words(&v); h2 { (w.0) } p { (w.1) } @if !past.is_empty() { p { a href="/notebook/luck" { "Good, or lucky? See the whole answer" } } } p.sm.mut { "It only judges the bets that are written down. Leave out the losers, and it’s wrong." @if said > 0 { " You said how " (said) " of them ended." } } }
+                    (scores::bought(b, 1, "you"))
+                    details open[c.0.is_empty()] { summary { "Bring a whole list" } div style="margin-top:12px" { (brought::door(false)) } }
                 }
                 p.sm.mut { "“Start over” in practice never touches this page. It’s kept in notebook.json, in " span.path { (place::folder().display()) } "." }
             }
@@ -357,7 +424,7 @@ async fn take(State(e): St, h: HeaderMap) -> Response {
 }
 pub fn routes() -> Router<App> {
     Router::new().route("/notebook", get(page)).route("/notebook/csv", get(take)).route("/api/notebook", post(add)).route("/api/notebook/hand", post(hand)).route("/api/notebook/{id}/sell", post(sell)).route("/api/notebook/{id}/end", post(end))
-        .route("/api/notebook/{id}/fix", post(fix)).route("/api/notebook/{id}/undo", post(undo)).route("/api/notebook/{id}/remove", post(remove))
+        .route("/api/notebook/{id}/fix", post(fix)).route("/api/notebook/{id}/undo", post(undo)).route("/api/notebook/{id}/remove", post(remove)).merge(brought::routes())
 }
 
 #[cfg(test)]
