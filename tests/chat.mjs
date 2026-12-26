@@ -86,9 +86,9 @@ export async function chat({ port, ws, ask }) {
   C.text = (i) => C.js(i, () => { const l = [...document.querySelectorAll('svg')]; for (const s of l) s.style.display = 'none'; const t = document.body.innerText; for (const s of l) s.style.display = ''; return t.replace(/\s+/g, ' ').replace(/ ([.,])/g, '$1').trim(); });
   /** Until the card says that, and what it said last. */
   C.until = async (i, ok, ms = 15000) => { let t = ''; for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { t = await C.text(i).catch(() => ''); if (ok.test(t)) break; } return t; };
-  /** A real press, on the button that says that. `times`: twice, for a hand that slips. */
+  /** A real press, on the button that says that, once the frame is high enough to show it. `times`: twice, for a hand that slips. */
   C.tap = async (i, text, times = 1) => {
-    let r; for (let t = 0; t < 100 && !r; t++) { r = await C.js(i, (text) => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.replace(/\s+/g, ' ').includes(text) && b.offsetParent && b.parentNode.getAttribute('aria-busy') !== 'true'), r = b?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2]; }, text); if (!r) await sleep(50); } if (!r) throw Error(`no button “${text}” on: ${await C.text(i)}`);
+    let r; for (let t = 0; t < 100 && !r; t++) { r = await C.js(i, (text) => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.replace(/\s+/g, ' ').includes(text) && b.offsetParent && b.parentNode.getAttribute('aria-busy') !== 'true'), r = b?.getBoundingClientRect(); return r && r.bottom <= innerHeight + 1 && [r.x + r.width / 2, r.y + r.height / 2]; }, text); if (!r) await sleep(50); } if (!r) throw Error(`no button “${text}” on: ${await C.text(i)}`);
     const f = await C.top((i, y) => { const f = window.chat.cards[i].frame, at = f.getBoundingClientRect().y + y; if (at < 30 || at > innerHeight - 30) scrollBy(0, at - innerHeight / 2); const r = f.getBoundingClientRect(); return [r.x, r.y]; }, i, r[1]); await sleep(60);
     for (let k = 1; k <= times; k++) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: f[0] + r[0], y: f[1] + r[1], button: 'left', clickCount: k }, top);
   };

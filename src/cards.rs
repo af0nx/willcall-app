@@ -108,7 +108,7 @@ fn drawn(e: &App, a: &Real, o: &Order) -> Value { ticket(a, &e.name, o, e.m.game
 fn ticket(a: &Real, own: &str, o: &Order, g: Option<&Event>, line: Option<(f64, f64)>, now: i64) -> Value {
     let (to, got, cost) = (&o.to, o.got.shares > EPS, o.got.usd + o.got.fee);
     let mut t = json!({ "card": "ticket", "at": now, "made": o.at, "ticket": o.id, "market": format!("{}/{}/{}", to.cat, to.event, to.slug), "side": if to.long { "yes" } else { "no" }, "url": address(to), "again": 0,
-        "sides": sides(to, None), "label": label(to), "foot": foot(own, format!("{}, New York time.", time::when(now, now))) });
+        "sides": sides(to, None), "label": label(to), "foot": foot(own, format!("As of {}, New York time.", time::when(now, now))) });
     let mut add = |x: Value| for (k, v) in x.as_object().into_iter().flatten() { t[k] = v.clone() };
     let stub = |top: &str, big: f64, low: String| json!({ "top": top, "big": money(big), "low": low });
     match (o.buy, o.end) {
@@ -127,7 +127,7 @@ fn ticket(a: &Real, own: &str, o: &Order, g: Option<&Event>, line: Option<(f64, 
         (false, Some(_)) => match a.bet(&to.slug, to.long) {
             Some(b) if !got => { add(riding(a, own, b, b.shares, b.cost, g, now)); add(json!({ "when": "Not sold", "live": false, "lead": "", "text": o.note, "odds": null })) }
             _ if !got => add(json!({ "kind": "done", "when": "Not sold", "text": o.note, "stub": stub("sold", 0.0, String::new()) })),
-            left => { let all = left.is_none().then(|| past(a, o, o.at)).flatten(); add(json!({ "kind": "done", "when": "Sold", "stamp": "Sold", "text": o.note, "url": over(own), "stub": all.map_or_else(|| stub("came back", o.got.usd - o.got.fee, "after the fee".into()), |p| stub("came back", p.tale.back, format!("cost {}", money(p.tale.spent)))) })) }
+            left => { let all = left.is_none().then(|| past(a, o, o.at)).flatten(); add(json!({ "kind": "done", "when": "Cashed out", "stamp": "Sold", "text": o.note, "url": over(own), "stub": all.map_or_else(|| stub("came back", o.got.usd - o.got.fee, "after the fee".into()), |p| stub("came back", p.tale.back, format!("cost {}", money(p.tale.spent)))) })) }
         },
         (true, Some(end)) => match (past(a, o, end), a.bet(&to.slug, to.long)) {
             (Some(p), _) => add(ended(p, o, own, g, now)),
@@ -167,7 +167,7 @@ fn ended(p: &Past, o: &Order, own: &str, g: Option<&Event>, now: i64) -> Value {
     let mine = Past { tale: Tale { shares: o.got.shares, spent: cost, back, ..Tale::default() }, ..p.clone() };
     let (made, stamp) = (back - cost, match p.paid { None => "Sold", Some(x) if x > 0.995 => "Won", Some(x) if x < 0.005 => "Lost", _ => "Called off" });
     let text = if p.paid.is_some() { morning::bets(&[&mine]).unwrap_or_default() } else if made.abs() < 0.005 { "You sold before the end, for what it cost.".into() } else { format!("You sold before the end, for {} {} than it cost.", money(made.abs()), if made < 0.0 { "less" } else { "more" }) };
-    json!({ "kind": "done", "when": match p.paid { None => "Sold", _ if o.to.game => "Final", _ => "Decided" }, "sides": sides(&o.to, g.filter(|g| p.paid.is_some() && g.over())), "stamp": stamp, "text": text, "url": over(own),
+    json!({ "kind": "done", "when": match p.paid { None => "Cashed out", _ if o.to.game => "Final", _ => "Decided" }, "sides": sides(&o.to, g.filter(|g| p.paid.is_some() && g.over())), "stamp": stamp, "text": text, "url": over(own),
         "stub": { "top": "came back", "big": money(back), "low": format!("cost {}", money(cost)) }, "foot": foot(own, format!("{} {}, New York time.", if p.paid.is_some() { "Ended" } else { "Sold" }, time::when(p.end, now))) })
 }
 /// The finished bet this order was part of: it began before the order was through, and ended after.
@@ -375,12 +375,12 @@ mod tests {
         // Part of a bigger bet only gets its own part.
         assert_eq!(end(Some(1.0), 93.66, 39.02, 93.66)["stub"]["big"], "$46.83");
         let t = end(None, 46.83, 19.51, 17.72);
-        assert_eq!((says(&t), t["stamp"].as_str(), t["sides"][0]["points"].is_null()), (["Sold", "You sold before the end, for $1.79 less than it cost.", "came back", "$17.72", "cost $19.51"], Some("Sold"), true));
+        assert_eq!((says(&t), t["stamp"].as_str(), t["sides"][0]["points"].is_null()), (["Cashed out", "You sold before the end, for $1.79 less than it cost.", "came back", "$17.72", "cost $19.51"], Some("Sold"), true));
         // The sale has a ticket of its own, with the words the tool gave.
         let mut a = Real::practice(10_000.0, C);
         a.history.past.push(serde_json::from_value(json!({ "cat": "nba", "event": "nba-cha-orl", "slug": "aec-g", "title": "Hornets at Magic", "pick": "Hornets", "at": NOW_ - 9_000_000, "end": NOW_, "paid": null, "shares": 46.83, "spent": 19.51, "fee": 0.0, "back": 17.72, "line": 0.0, "saved": 0.0, "said": [] })).unwrap());
         let t = ticket(&a, "", &order(to("aec-g", "Hornets"), json!({ "buy": false, "got": { "shares": 46.83, "usd": 18.5, "fee": 0.78 }, "note": "Sold 46.83 shares of Hornets at 39.5¢." })), None, None, NOW_);
-        assert_eq!((says(&t), t["stamp"].as_str(), t["sell"].is_null()), (["Sold", "Sold 46.83 shares of Hornets at 39.5¢.", "came back", "$17.72", "cost $19.51"], Some("Sold"), true));
+        assert_eq!((says(&t), t["stamp"].as_str(), t["sell"].is_null()), (["Cashed out", "Sold 46.83 shares of Hornets at 39.5¢.", "came back", "$17.72", "cost $19.51"], Some("Sold"), true));
     }
     #[test]
     fn nothing_bought_yet() {
@@ -390,7 +390,7 @@ mod tests {
         let t = line(json!({}), Some((2400.0, 5000.0)));
         assert_eq!((says(&t), t["line"]["text"].as_str(), t["leave"] == true, t["again"].as_i64()), (["Tips off 1:00 PM", "50 shares waiting at 39¢, until 1:00 PM.", "would pay", "$50", "for up to $19.50"], Some("2,400 shares go before yours. It was 5,000."), true, Some(60)));
         assert_eq!(line(json!({}), Some((0.0, 5000.0)))["line"]["text"], "You’re next. The next shares sold at this price are yours.");
-        assert_eq!(line(json!({ "quit": "You took it out of the line." }), None)["when"], "Leaving the line");
+        assert_eq!((line(json!({ "quit": "You took it out of the line." }), None)["when"].as_str(), t["foot"].as_str()), (Some("Leaving the line"), Some("As of 12:00 PM, New York time.")));
         let t = line(json!({ "how": "now", "part": null, "price": 0.42 }), None);
         assert_eq!((t["text"].as_str(), t["again"].as_i64()), (Some("The price is slow to come. This bet goes in as soon as it does, or it’s dropped."), Some(5)));
         let t = line(json!({ "how": "now", "part": null, "end": NOW_, "note": "Didn’t buy Hornets. Nobody was selling anymore at 42¢ or less." }), None);
