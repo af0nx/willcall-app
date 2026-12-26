@@ -106,7 +106,7 @@ pub fn spots(l: &[Clue]) -> Vec<Spot> {
                 teams = a.0.into_iter().chain(b.0).filter(|x| k.is_none_or(|k| k == x.0)).collect(); names = a.1.into_iter().chain(b.1).collect() }
             else { let g = who(c.game, league, pro); let asks = c.game.trim_end().ends_with('?') || ["yes", "no"].contains(&c.pick.trim().to_lowercase().as_str()) || c.game.to_lowercase().starts_with("will ");
                 // A question is one thing to be right about, whatever day they bought it.
-                if asks && g.0.is_empty() { let t = words(c.game).into_iter().filter(|w| telling(w)).collect::<Vec<_>>().join(" "); if !t.is_empty() { keys.push(format!("q {t}")) } }
+                if asks && (g.0.is_empty() || !g.1.is_empty()) { let t = words(c.game).into_iter().filter(|w| telling(w)).collect::<Vec<_>>().join(" "); if !t.is_empty() { keys.push(format!("q {t}")) } }
                 if !pick.0.is_empty() || g.0.is_empty() && !pick.1.is_empty() { (teams, names) = pick.clone() } else if !asks || !g.0.is_empty() { (teams, names) = g } }
             let mut k: Vec<usize> = teams.iter().map(|x| x.0).collect();
             k.dedup();

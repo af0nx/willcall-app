@@ -253,7 +253,7 @@ fn rest(a: &Real) -> Option<(&'static str, &'static str)> { if !a.on { Some(("Be
 fn doors(e: &App, alone: bool) -> Html { html! { ul.doors {
     @if alone { li { div.pair { (faces::agent("claude", Mood::Calm).svg("")) (faces::agent("codex", Mood::Up).svg("")) } p { b { "Have an AI agent?" } " Give it $10,000 too, and see who does better." br; a href="/agents" { "Add an agent" } } } }
     (crate::table::door(e))
-    li { div.pair { (faces::pick("", "Yes").svg("")) } p { b { "Bet on Polymarket already?" } " Write it down, and see what fees and luck did to it." br; a href="/notebook" { "Open your notebook" } } }
+    li { div.pair { (faces::pick("", "Yes").svg("")) } p { b { "Bet with real money already?" } " Bring your bets, and see if you were good or lucky." br; a href="/notebook" { "Open your notebook" } } }
     li { div.pair { (faces::you(Mood::Calm).svg("")) } p { b { "You start with " (money(START)) "." } " None of it is real, and nothing you do here reaches Polymarket." br; a href="/how" { "How it works" } } }
 } } }
 /// The money, the limits, and everything that happened, folded until someone asks.

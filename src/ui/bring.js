@@ -5,7 +5,7 @@ async function bring(f, what) {
   if (f.busy) return; why(f, ''); if (!what.size) return why(f, 'There’s nothing in it. Paste your bets, one in each line.'); if (what.size > MOST) return why(f, 'That’s more than 8 MB, which is a lot of bets. Bring it in parts.');
   const b = f.querySelector('[type=submit]'); f.busy = true; b.setAttribute('aria-busy', 'true');
   try {
-    const r = await fetch(f.dataset.bring, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: what, signal: AbortSignal.timeout(60000) }).catch(() => { throw Error('Willcall isn’t answering, or that file moved. Nothing changed. Try once more.'); }), j = await r.json().catch(() => ({}));
+    const r = await fetch(f.dataset.bring, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: what, signal: AbortSignal.timeout(60000) }).catch(() => { throw Error('The app isn’t answering, or that file moved. Nothing changed. Try once more.'); }), j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error || 'We couldn’t read that. Nothing changed.'); location.href = j.go;
   } catch (e) { why(f, e.message); } finally { f.busy = false; b.removeAttribute('aria-busy'); }
 }

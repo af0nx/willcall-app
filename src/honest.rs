@@ -13,7 +13,7 @@ pub struct Part { pub name: String, pub bets: usize, pub made: f64, pub v: Verdi
 pub struct Answer {
     pub bets: usize, pub spent: f64, pub made: f64, /* and in how many bets we know it */ pub fees: f64, pub said: usize, pub v: Verdict,
     /// How often chance does this badly or worse, for whoever is behind.
-    pub bad: f64, pub parts: Vec<Part>, /* and what the others need: games */ pub few: Vec<(String, usize)>, /* bets without a day, and bets that don't say who played */ pub undated: usize, pub nameless: usize, /* it looks like more than a bad week */ pub hard: bool, pub days: Option<(i64, i64)>,
+    pub bad: f64, pub parts: Vec<Part>, /* and what the others need: games */ pub few: Vec<(String, usize)>, /* bets without a day, and bets that don't say who played */ pub undated: usize, pub nameless: usize, /* it looks like more than a bad week */ pub hard: bool,
 }
 /// With its fee in it, because that's what the chance has to beat.
 fn each(p: &Past) -> f64 { p.tale.spent / p.tale.shares.max(EPS) }
@@ -37,7 +37,8 @@ fn split(l: &[Bet]) -> Vec<(String, Vec<&Bet>)> {
     o.extend(m.into_iter().take(8));
     // Nobody writes down that a bet was made before the game, so without one that was live this says nothing.
     if l.iter().any(|b| b.live == Some(true)) { for (name, live) in [("Before the game", Some(false)), ("During the game", Some(true))] { o.push((name.into(), l.iter().filter(|b| b.live == live).collect())) } }
-    o.retain(|x| !x.1.is_empty());
+    // All of them are no part of them.
+    o.retain(|x| !x.1.is_empty() && x.1.len() < l.len());
     o
 }
 /// Bets that grow after losses, or a lot gone in a week. It takes a clear case, because being asked for no reason is no kindness either.
@@ -64,10 +65,9 @@ pub fn answer(l: &[Bet]) -> Answer {
     // The best of six is easily a lucky one, so each is held to more.
     let tries = parts.iter().filter(|p| games(&p.1) >= ENOUGH).count();
     let done: Vec<Part> = std::thread::scope(|s| { let t: Vec<_> = parts.iter().filter(|p| games(&p.1) >= ENOUGH).map(|(name, l)| s.spawn(move || Part { name: name.clone(), bets: l.len(), made: made(l), v: judge(l, tries).0 })).collect(); t.into_iter().filter_map(|t| t.join().ok()).collect() });
-    let days = l.iter().filter_map(|b| b.day);
     Answer {
         bets: l.len(), spent: l.iter().map(|b| b.past.tale.spent).sum(), made: made(&all), fees: l.iter().filter(|b| b.fee).map(|b| b.past.tale.fee).sum(), said: l.iter().filter(|b| b.fee).count(), v, bad,
-        few: parts.iter().map(|p| (p.0.clone(), games(&p.1))).filter(|p| p.1 < ENOUGH).map(|(n, g)| (n, ENOUGH - g)).collect(), parts: done, undated: l.iter().filter(|b| b.day.is_none()).count(), nameless: l.iter().filter(|b| !b.named).count(), hard: hard(l), days: days.clone().min().zip(days.max()),
+        few: parts.iter().map(|p| (p.0.clone(), games(&p.1))).filter(|p| p.1 < ENOUGH).map(|(n, g)| (n, ENOUGH - g)).collect(), parts: done, undated: l.iter().filter(|b| b.day.is_none()).count(), nameless: l.iter().filter(|b| !b.named).count(), hard: hard(l),
     }
 }
 impl Answer {
@@ -103,7 +103,7 @@ mod tests {
         assert!(a.v.word == Word::More && a.v.luck < 0.01 && a.coins() == 1, "{a:?}");
         // Too few: 20 of 20 says nothing yet, and nothing else is said.
         let a = answer(&story(20, 0.5238, 0.0, 20));
-        assert!(a.early() && a.parts.is_empty() && a.few == [("Close to even, 45¢ to 55¢".to_string(), 30), ("NBA".to_string(), 30)], "{a:?}");
+        assert!(a.early() && a.parts.is_empty() && a.few.is_empty(), "{a:?}");
     }
     #[test]
     fn people_who_only_flip_coins_are_rarely_called_good() {
@@ -119,11 +119,11 @@ mod tests {
         l.extend(story(70, 0.35, 0.0, 20).into_iter().map(|mut b| { b.past.event = format!("d{}", b.past.event); b.sport = "UFC".into(); b.live = Some(true); b }));
         let a = answer(&l);
         assert_eq!(a.parts.iter().map(|p| (p.name.as_str(), p.bets)).collect::<Vec<_>>(), [("Favorites, over 55¢", 60), ("Underdogs, under 45¢", 70), ("UFC", 70), ("NBA", 60), ("During the game", 70)]);
-        assert!(a.few.is_empty() && a.nameless == 0 && a.days == Some((20_000, 20_069)));
+        assert!(a.few.is_empty() && a.nameless == 0 && a.undated == 0);
         // Ten bets on one game are one game here too.
-        let l: Vec<Bet> = story(200, 0.62, 0.0, 130).into_iter().enumerate().map(|(i, mut b)| { b.past.event = format!("g{}", i / 10); b }).collect();
+        let l: Vec<Bet> = story(200, 0.62, 0.0, 130).into_iter().enumerate().map(|(i, mut b)| { b.past.event = format!("g{}", i / 10); if i < 10 { b.sport = "UFC".into() } b }).collect();
         let a = answer(&l);
-        assert!(a.early() && a.v.games == 20 && a.few[0] == ("Favorites, over 55¢".into(), 30));
+        assert!(a.early() && a.v.games == 20 && a.few == [("NBA".to_string(), 31), ("UFC".to_string(), 49)], "{a:?}");
         assert!(answer(&[]).early());
     }
     #[test]
