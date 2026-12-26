@@ -158,12 +158,12 @@ fn quiet(s: &Season, r: &Round, g: &Game) -> Html {
 fn status(p: &Player, a: Option<&Answer>, shut: Option<i64>) -> Html {
     let Some(a) = a else { return html! { @match (p.kind, shut) { (Kind::Agent, Some(t)) => { span.mut { "Can hand in until " (time::clock(t)) } }, (Kind::Agent, None) => span.down { "Didn’t hand in" }, _ => span.thinking { "Thinking" } } } };
     let n = a.picks.iter().filter(|p| p.side.is_some()).count();
-    html! { @match a.came { Came::In => { @if n == 0 { "Passed on everything" } @else { (some(n, "pick")) @if n < a.picks.len() { ", passed on " (a.picks.len() - n) } } @if p.kind == Kind::Agent { ", in at " (time::clock(a.at)) } }, _ => span.down { (a.note) } } }
+    html! { @match a.came { Came::In => { @if n == 0 { "Passed on everything" } @else { (some(n, "pick")) @if n < a.picks.len() { ", passed on " (a.picks.len() - n) } } @if p.kind == Kind::Agent { ", " span.nb { "in at " (time::clock(a.at)) } } }, _ => span.down { (a.note) } } }
 }
 fn roll(s: &Season, r: &Round, now: i64) -> Html {
     let (late, shut) = (s.missing(r), Some(r.shut()).filter(|t| *t > now));
     let l = s.players.iter().filter(|p| r.answer(&p.id).is_some() || if p.kind == Kind::Agent { late.iter().any(|x| x.id == p.id) } else { r.seal.is_empty() && p.left.is_none() });
-    html! { ul.list { @for p in l { @let a = r.answer(&p.id); li.split.level { span.side { (face(s, p, if a.map_or(p.kind != Kind::Agent || shut.is_some(), |a| a.came == Came::In) { Mood::Calm } else { Mood::Asleep }).svg("small")) b { (p.name) } } span.right { (status(p, a, shut)) } } } } }
+    html! { ul.list.roll { @for p in l { @let a = r.answer(&p.id); li.split.level { span.side { (face(s, p, if a.map_or(p.kind != Kind::Agent || shut.is_some(), |a| a.came == Came::In) { Mood::Calm } else { Mood::Asleep }).svg("small")) b { (p.name) } } span.right { (status(p, a, shut)) } } } } }
 }
 /// What to say to one of your own agents. It isn't a command: any words with that in them work.
 const SAY: &str = "Make today’s league picks";
@@ -552,7 +552,7 @@ mod tests {
         let page = |s: &Season, now: i64| { let r = &s.rounds[1]; html! { (duel(s, r, &r.card.games[0])) (quiet(s, r, &r.card.games[0])) (roll(s, r, now)) }.into_string() };
         // The sheet had the Magic at 60¢, and it paid 50¢. The house never says a time.
         let t = page(&s, 600);
-        assert!(t.contains("In at 7:00 PM, for 50¢.") && t.contains("Claude Code for 50¢") && t.contains(", in at 7:00 PM") && t.matches("7:00 PM").count() == 2 && t.contains("They slept at home."), "{t}");
+        assert!(t.contains("In at 7:00 PM, for 50¢.") && t.contains("Claude Code for 50¢") && t.contains(">in at 7:00 PM") && t.matches("7:00 PM").count() == 2 && t.contains("They slept at home."), "{t}");
         s.rounds[1].results = vec![Result_ { game: 1, pays: 0, at: 2_000_000 }];
         // $93.28 for the agent, and $66.66 for each of the two that had the sheet's price.
         let t = page(&s, 2_000_001);
