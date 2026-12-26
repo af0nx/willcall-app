@@ -2,7 +2,7 @@
 //! An agent can't bet real money. What it suggests waits on the Willcall page until the customer opens it, sees the price and says yes with their passkey.
 //! Practice money is different: an agent bets with it by itself, through tools that only exist while practicing.
 //! `willcall mcp` speaks over stdin and stdout and passes everything on to the copy that's running. The same thing answers at /mcp for agents that prefer an address.
-use crate::{market::{CATS, EPS, Event, Line, Team, cat, clean, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, own, passkey::secret, place, practice::START, states, time, wake};
+use crate::{cards::{self, Draws}, market::{CATS, EPS, Event, Line, Team, cat, clean, lock}, office::{App, Idea, Local, What, read}, players, orders::{How, Target, cents, count, money}, own, passkey::secret, place, practice::START, states, time, wake};
 use axum::{Json, body::Bytes, extract::State, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -44,8 +44,8 @@ fn error(id: Value, b: Bad) -> (StatusCode, Option<Value>) {
     (b.0, Some(r))
 }
 fn me() -> Value { json!({ "name": "willcall", "title": place::NAME, "version": env!("CARGO_PKG_VERSION") }) }
-/// `web`: the headers of a request over http, which the newest version wants to match the body. Over stdin there are none.
-async fn answer(e: &App, web: Option<&HeaderMap>, v: &Value) -> (StatusCode, Option<Value>) {
+/// `web`: the headers of a request over http, which the newest version wants to match the body. Over stdin there are none. `d`: whether it draws cards.
+async fn answer(e: &App, web: Option<&HeaderMap>, d: Draws, v: &Value) -> (StatusCode, Option<Value>) {
     let id = v.get("id").filter(|x| x.is_string() || x.is_i64() || x.is_u64()).cloned().unwrap_or(Value::Null);
     let Some(method) = v["method"].as_str().filter(|_| v["jsonrpc"] == "2.0") else {
         if v.get("result").is_some() || v.get("error").is_some() { return (StatusCode::ACCEPTED, None) }
@@ -63,23 +63,30 @@ async fn answer(e: &App, web: Option<&HeaderMap>, v: &Value) -> (StatusCode, Opt
         if !p["_meta"]["io.modelcontextprotocol/clientCapabilities"].is_object() { return error(id, bad(-32602, "params._meta needs io.modelcontextprotocol/clientCapabilities.")) }
         if web.is_some() {
             if head("mcp-protocol-version") != Some(asked) || head("mcp-method") != Some(method) { return error(id, bad(-32020, "Header mismatch: MCP-Protocol-Version and Mcp-Method have to say the same as the body.")) }
-            if method == "tools/call" && head("mcp-name") != p["name"].as_str() { return error(id, bad(-32020, "Header mismatch: Mcp-Name has to say the same as the body.")) }
+            if let Some(k) = match method { "tools/call" => Some("name"), "resources/read" => Some("uri"), _ => None } && head("mcp-name") != p[k].as_str() { return error(id, bad(-32020, "Header mismatch: Mcp-Name has to say the same as the body.")) }
         }
     }
     let mut r = match (method, new) {
-        ("server/discover", true) => json!({ "supportedVersions": [NEW, OLD[0], OLD[1], OLD[2]], "capabilities": { "tools": {} }, "instructions": about(!e.name.is_empty()), "ttlMs": 3_600_000, "cacheScope": "public" }),
-        ("initialize", false) => { let want = p["protocolVersion"].as_str().unwrap_or(""); if let Some(n) = p["clientInfo"]["title"].as_str().or(p["clientInfo"]["name"].as_str()) { *lock(&e.who) = named(n) } json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": { "tools": {} }, "serverInfo": me(), "instructions": about(!e.name.is_empty()) }) }
+        ("server/discover", true) => json!({ "supportedVersions": [NEW, OLD[0], OLD[1], OLD[2]], "capabilities": cards::able(d), "instructions": about(!e.name.is_empty()), "ttlMs": 3_600_000, "cacheScope": "public" }),
+        ("initialize", false) => { let want = p["protocolVersion"].as_str().unwrap_or(""); if let Some(n) = p["clientInfo"]["title"].as_str().or(p["clientInfo"]["name"].as_str()) { *lock(&e.who) = named(n) } json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": cards::able(d), "serverInfo": me(), "instructions": about(!e.name.is_empty()) }) }
         ("ping", false) => json!({}),
-        ("tools/list", _) => { let mut r = json!({ "tools": listed(!e.name.is_empty()) }); if new { r["ttlMs"] = json!(3_600_000); r["cacheScope"] = json!("public") } r }
+        ("tools/list", _) => { let mut r = json!({ "tools": cards::dressed(listed(!e.name.is_empty()), d) }); if new { r["ttlMs"] = json!(3_600_000); r["cacheScope"] = json!("public") } r }
         ("tools/call", _) => {
-            let Some(tool) = p["name"].as_str().filter(|n| listed(!e.name.is_empty()).iter().any(|t| t["name"] == *n)) else { return error(id, Bad(StatusCode::OK, -32602, format!("Unknown tool: {}", p["name"].as_str().unwrap_or("")), None)) };
+            let Some(tool) = p["name"].as_str().filter(|n| cards::ours(n, d) || listed(!e.name.is_empty()).iter().any(|t| t["name"] == *n)) else { return error(id, Bad(StatusCode::OK, -32602, format!("Unknown tool: {}", p["name"].as_str().unwrap_or("")), None)) };
             let by = p["_meta"]["io.modelcontextprotocol/clientInfo"]["name"].as_str().map_or_else(|| lock(&e.who).clone(), named);
             // A few at a time, so nobody's questions fill the line everyone shares. Taking orders out never waits.
             let _turn = if ["stop_everything", "leave_line"].contains(&tool) { None } else { e.turns.acquire().await.ok() };
+            let since = time::now();
             let r = if e.calm(PER_MINUTE) { call(e, &by, tool, &p["arguments"]).await } else { Err("Too many questions in a minute. Wait a moment and try again.".into()) };
-            json!({ "content": [{ "type": "text", "text": r.as_ref().unwrap_or_else(|x| x) }], "isError": r.is_err() })
+            let mut out = json!({ "content": [{ "type": "text", "text": r.as_ref().unwrap_or_else(|x| x) }], "isError": r.is_err() });
+            if let Some(x) = r.ok().and_then(|t| cards::data(e, d, tool, &p["arguments"], &t, since)) { out["structuredContent"] = x }
+            out
         }
-        _ => return error(id, Bad(if new { StatusCode::NOT_FOUND } else { StatusCode::OK }, -32601, format!("Method not found: {method}"), None)),
+        _ => match cards::answer(method, p, new) {
+            Some(Ok(r)) => r,
+            Some(Err(code)) => return error(id, Bad(StatusCode::OK, code, cards::NOWHERE.into(), None)),
+            None => return error(id, Bad(if new { StatusCode::NOT_FOUND } else { StatusCode::OK }, -32601, format!("Method not found: {method}"), None)),
+        },
     };
     if new { r["resultType"] = json!("complete"); r["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": me() }) }
     (StatusCode::OK, Some(json!({ "jsonrpc": "2.0", "id": id, "result": r })))
@@ -103,10 +110,10 @@ pub async fn serve(State(e): State<App>, h: HeaderMap, body: Bytes) -> Response 
         Err(_) => send(error(Value::Null, bad(-32700, "This isn’t JSON."))),
         Ok(Value::Array(l)) if !l.is_empty() && l.len() <= 20 => {
             let mut out = vec![];
-            for v in &l { if let Some(r) = answer(&e, web, v).await.1 { out.push(r) } }
+            for v in &l { if let Some(r) = answer(&e, web, cards::draws(&h, v), v).await.1 { out.push(r) } }
             if out.is_empty() { StatusCode::ACCEPTED.into_response() } else { Json(out).into_response() }
         }
-        Ok(v) => send(answer(&e, web, &v).await),
+        Ok(v) => { let d = cards::draws(&h, &v); cards::remember(d, &v, send(answer(&e, web, d, &v).await)) }
     }
 }
 
@@ -117,40 +124,42 @@ pub async fn stdio(own: Option<String>, start: bool) {
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).no_proxy().build().expect("could not start");
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(16);
     std::thread::spawn(move || for l in std::io::stdin().lock().lines() { match l { Ok(l) if l.trim().is_empty() => {} Ok(l) => if tx.blocking_send(l).is_err() { break }, Err(_) => break } });
-    // Who it said it is, while the app was closed.
-    let mut hello = None;
+    // Who it said it is, while the app was closed. And whether it draws cards, which goes with everything it says.
+    let (mut hello, mut badge) = (None, HeaderMap::new());
     while let Some(l) = rx.recv().await {
         let v: Value = serde_json::from_str(&l).unwrap_or_default();
         // Someone else can be at our address while Willcall is closed. They get neither the secret nor the question.
         let mut ours = wake::open(&http).await;
-        // Connecting and reading what the tools are don’t open anything. A question does.
-        if !ours && start && v["method"] == "tools/call" { ours = wake::up(&http).await }
+        // Connecting and reading what the tools are don’t open anything. A question does, but not one that a ticket asks by itself.
+        if !ours && start && v["method"] == "tools/call" && v["params"]["name"] != cards::NOW { ours = wake::up(&http).await }
         // Read each time, so a new secret works without starting the agent again.
         let key = match &own { Some(id) => players::key(id), None => read::<Local>("local.json").ok().flatten().map(|l| l.agent) };
         let gone = own.is_some() && key.is_none();
         let key = key.unwrap_or_default();
-        let send = |l: String| http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(&key).header("content-type", "application/json").header("x-stdin", "1").body(l).send();
+        if v["method"] == "initialize" { badge = cards::badge(&v) }
+        let send = |l: String| http.post(format!("http://127.0.0.1:{}/mcp", place::port())).bearer_auth(&key).header("content-type", "application/json").header("x-stdin", "1").headers(badge.clone()).body(l).send();
         if v["method"] == "initialize" { hello = (!ours).then(|| l.clone()) } else if ours && let Some(h) = hello.take() { let _ = send(h).await; }
         let r = if !ours { Err(()) } else { match send(l).await {
             Ok(r) if r.status() == StatusCode::UNAUTHORIZED => Err(()),
             Ok(r) => r.text().await.map_err(|_| ()),
             Err(_) => Err(()),
         } };
-        let out = r.unwrap_or_else(|_| closed(&v, own.is_some(), if gone { GONE } else { SHUT }).map_or(String::new(), |v| v.to_string()));
+        let out = r.unwrap_or_else(|_| closed(&v, own.is_some(), if gone { GONE } else { SHUT }, cards::draws(&badge, &v)).map_or(String::new(), |v| v.to_string()));
         if !out.is_empty() { let mut o = std::io::stdout().lock(); if writeln!(o, "{out}").and_then(|_| o.flush()).is_err() { break } }
     }
 }
 const SHUT: &str = "Willcall isn’t open on this computer. Ask the customer to open it, and try again.";
 const GONE: &str = "This account isn’t in Willcall anymore. The customer can add a new one under Your agents.";
 /// The app isn't open. Agents still get to connect and see the tools, and hear what to do when they use one.
-fn closed(v: &Value, own: bool, why: &str) -> Option<Value> {
+fn closed(v: &Value, own: bool, why: &str, d: Draws) -> Option<Value> {
     let id = v.get("id").filter(|x| !x.is_null())?;
     let r = match v["method"].as_str()? {
-        "initialize" => { let want = v["params"]["protocolVersion"].as_str().unwrap_or(""); json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": { "tools": {} }, "serverInfo": me(), "instructions": about(own) }) }
+        "initialize" => { let want = v["params"]["protocolVersion"].as_str().unwrap_or(""); json!({ "protocolVersion": if OLD.contains(&want) { want } else { OLD[0] }, "capabilities": cards::able(d), "serverInfo": me(), "instructions": about(own) }) }
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": listed(own) }),
+        "tools/list" => json!({ "tools": cards::dressed(listed(own), d) }),
+        "tools/call" if v["params"]["name"] == cards::NOW => cards::shut(why == GONE),
         "tools/call" => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
-        _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": why } })),
+        m => match cards::answer(m, &v["params"], false).unwrap_or(Err(-32000)) { Ok(r) => r, Err(code) => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": if code == -32000 { why } else { cards::NOWHERE } } })) },
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": r }))
 }
@@ -234,6 +243,8 @@ async fn call(e: &App, by: &str, name: &str, a: &Value) -> Said {
         "tell_me_when" => crate::alerts::tool(e, by, a).await,
         "scoreboard" => Ok(crate::scores::everyone(e)),
         "open_page" => own::show(e),
+        cards::NOW => Ok(cards::now(e, a)),
+        cards::GAMES => cards::show(e).await,
         "stop_everything" => { let n = e.halt("An agent of yours pressed Stop everything."); Ok(format!("{} is off. {} leaving the line. Look with my_account to see that it’s done.", if place::practice() { "Betting" } else { "Real money" }, match n { 0 => "Nothing is".into(), 1 => "One order is".into(), n => format!("{n} orders are") })) }
         _ => Err("Unknown tool.".into()),
     }
@@ -300,7 +311,7 @@ pub fn at_hand(e: &App, words: &str, only: &str) -> Result<(Vec<Event>, bool), O
     let whole = got.iter().all(|x| x.as_ref().map_or_else(|away| *away, |_| true));
     Ok((sift(got.into_iter().flatten(), &words, tonight, time::now()), whole))
 }
-async fn find(e: &App, a: &Value) -> Said {
+pub async fn find(e: &App, a: &Value) -> Said {
     let l = search(e, a["search"].as_str().unwrap_or(""), &a["category"].as_str().unwrap_or("").trim().to_lowercase()).await?;
     if l.is_empty() { return Ok("Nothing matches that. Search for one word that would be in the title, like a team or a city, or leave the search out and give only a category, like nba.".into()) }
     let now = time::now();
@@ -353,11 +364,11 @@ mod tests {
     }
     #[test]
     fn a_closed_app_still_says_hello() {
-        let ask = |m: &str| closed(&json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": { "protocolVersion": "2025-06-18" } }), false, SHUT).unwrap();
+        let ask = |m: &str| closed(&json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": { "protocolVersion": "2025-06-18" } }), false, SHUT, Draws::No).unwrap();
         assert_eq!(ask("initialize")["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(ask("tools/list")["result"]["tools"].as_array().unwrap().len(), 12);
         assert!(ask("tools/call")["result"]["isError"] == true && ask("what")["error"]["code"] == -32000);
-        assert!(closed(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), false, SHUT).is_none());
+        assert!(closed(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), false, SHUT, Draws::No).is_none());
     }
     #[test]
     fn no_tool_says_it_bets() {

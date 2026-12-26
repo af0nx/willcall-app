@@ -354,6 +354,7 @@ const stories = {
 };
 Object.assign(stories, nights);
 Object.assign(stories, league);
+Object.assign(stories, (await import('./cards.mjs')).cards);
 const only = process.argv[2]?.split(','); if (only) for (const k of Object.keys(stories)) if (!only.includes(k)) delete stories[k];
 // Two for each processor. With all of them on a small computer every answer is slow, and then we'd be testing the computer.
 const todo = Object.entries(stories); await Promise.all(Array.from({ length: +(process.env.AT_ONCE ?? 2 * os.availableParallelism()) }, async () => { for (let s; (s = todo.shift());) { const [n, f] = s, h = new Home(n); try { await f(h); await h.done(); } catch (x) { h.is('the story broke', false, x.stack + '\n' + h.log.slice(-600)); h.p?.kill('SIGKILL'); h.X?.close(); } } }));

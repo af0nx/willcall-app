@@ -1,0 +1,61 @@
+/* The ticket in a conversation, and the games to pick from. Paper, words and lines are in the chat's own colors. Ours are the gold half, the faces, the big numbers and the stamp. */
+:root { color-scheme: light dark; --paper: var(--color-background-primary, light-dark(#fff, #30302e)); --soft: var(--color-background-secondary, light-dark(#f6f1f3, #262624)); --ink: var(--color-text-primary, light-dark(#1f0f15, #f9eef1)); --mut: var(--color-text-secondary, light-dark(#6b545e, #c0b3b8)); --rule: var(--color-border-tertiary, light-dark(#1f0f1526, #f9eef126)); --edge: var(--color-border-secondary, light-dark(#1f0f154d, #f9eef14d)); --up: var(--color-text-success, light-dark(#0a7547, #55c795)); --down: var(--color-text-danger, light-dark(#b8330f, #ff9270)); --wine: light-dark(#7a1537, #ffb3c4); --stock: light-dark(#f8d3d9, #562536); --on-stock: light-dark(#1f0f15, #f9eef1); --gold: #ffc94a; --on-gold: #2b1a00; --low: 5.375rem; --ease: cubic-bezier(.2, .7, .2, 1) }
+* { box-sizing: border-box } [hidden] { display: none !important }
+html, body { margin: 0; background: none }
+body { font: 400 0.875rem/1.45 var(--font-sans, system-ui, sans-serif); font-variant-numeric: tabular-nums; color: var(--ink); padding: calc(var(--safe-top, 0px) + 2px) calc(var(--safe-right, 0px) + 2px) calc(var(--safe-bottom, 0px) + 5px) calc(var(--safe-left, 0px) + 2px) }
+main { display: grid; gap: 11px; max-width: 45rem } p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty } b { font-weight: 600 }
+.sr, .wait .told { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+/* a ticket: the game above, and on the gold half what it pays. It tears between two bites */
+.cut { min-width: 0; filter: drop-shadow(0 0 .6px var(--edge)) drop-shadow(0 0 .6px var(--edge)) }
+.tk { display: grid; grid-template-rows: auto var(--low); background: var(--paper); border-radius: 10px; --bite: radial-gradient(circle 9px at 0 calc(100% - var(--low)), #0000 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 9px at 100% calc(100% - var(--low)), #0000 96%, #000) 100% 0 / 51% 100% no-repeat; -webkit-mask: var(--bite); mask: var(--bite) }
+.in { padding: 14px 16px 16px; display: grid; gap: 12px; align-content: start; min-width: 0 }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 4px 14px; min-height: 1.375rem; font-weight: 600 } .label { text-align: right }
+.live [data-is=when]::before, .at.live::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--up); margin-right: 8px }
+.sides { display: grid; gap: 11px 26px } .side { display: flex; align-items: center; gap: 12px; min-width: 0 }
+.face { width: 2.75rem; height: 2.75rem; flex: none } .face text { font: 800 22px Display, Impact, sans-serif; text-anchor: middle; dominant-baseline: central } .rim { fill: none; stroke: light-dark(#0000, #ffffff3d); stroke-width: 1.5 }
+.nm { font: 750 1.5rem/1.08 Display, Impact, sans-serif; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; padding-bottom: .16em; margin-bottom: -.16em } .asks .nm { font: 600 1rem/1.35 var(--font-sans, system-ui, sans-serif) } .long .nm { font-size: 1.25rem }
+.ours .nm { box-shadow: 0 3.5px 0 var(--gold) } .pt { font: 800 2.375rem/1 Display, Impact, sans-serif; margin-left: auto; flex: none } .pt:empty { display: none }
+.good { color: var(--up) } .bad { color: var(--down) } .note, .foot, .split { color: var(--mut) } .foot, .split { font-size: 0.75rem } .split { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px }
+.split span::before { content: ""; display: inline-block; width: 12px; height: 6px; border-radius: 3px; background: var(--wine); margin-right: 6px; vertical-align: 1px } .split span + span::before { width: 3px; height: 11px; background: var(--ink); vertical-align: -1px }
+.track { position: relative; height: 10px; border-radius: 5px; background: var(--rule); margin-top: 3px } .track i { display: block; height: 100%; min-width: 10px; border-radius: 5px; background: var(--wine) } .track s { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--paper) }
+.queue { position: relative; height: 26px; margin: 0 0 6px 2px; border-left: 5px solid var(--wine); border-radius: 3px } .queue::before { content: ""; position: absolute; inset: 11px 0 auto 12px; height: 5px; background: radial-gradient(circle, var(--mut) 2px, #0000 2.4px) 0 0 / 13px 5px } .queue i { position: absolute; top: 3px; left: calc(6px + var(--n, 1) * (100% - 40px)); width: 34px; height: 20px; border-radius: 3px; background: var(--gold); box-shadow: 0 0 0 4px var(--paper) }
+.why { background: var(--soft); border-radius: 3px 13px 13px 13px; padding: 8px 13px; width: fit-content }
+.stub { background: var(--gold); color: var(--on-gold); border-top: 2px dashed #2b1a0066; padding: 9px 16px 11px; display: grid; grid-template: auto 1fr / auto auto; justify-content: space-between; align-items: center; column-gap: 14px; font-size: 0.8125rem; line-height: 1.35; min-width: 0 }
+.stub > :nth-child(2) { grid-area: 2 / 1 } .stub > :nth-child(n + 3) { grid-column: 2; justify-self: end; text-align: right } .play { align-self: end; padding-bottom: 3px; font-weight: 600 } .big { font: 850 2.25rem/1 Display, Impact, sans-serif; white-space: nowrap }
+/* not theirs yet, so it isn't gold. And when it's over, it's only paper again */
+.line .stub { background: none; color: var(--ink); border-color: var(--edge) } .done .stub { background: var(--stock); color: var(--on-stock); border-color: light-dark(#1f0f1540, #f9eef140) }
+.stamp { font: 850 1.0625rem/1 Display, Impact, sans-serif; text-transform: uppercase; letter-spacing: .05em; border: 2.5px solid; border-radius: 5px; padding: 4px 9px 3px; rotate: -7deg; color: var(--wine); margin: 1px 3px 0 0; white-space: nowrap; flex: none }
+
+.under { display: grid; gap: 10px; padding: 0 2px } .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 9px }
+button { font: 600 0.875rem/1.25 var(--font-sans, system-ui, sans-serif); color: var(--ink); background: none; border: 1px solid var(--edge); border-radius: var(--border-radius-md, 8px); min-height: 44px; padding: 8px 16px; cursor: pointer; touch-action: manipulation } button:hover { background: var(--soft) } [aria-busy=true] > button { opacity: .6; cursor: progress } :focus-visible { outline: 2.5px solid var(--wine); outline-offset: 2px }
+
+/* its shape, before the bet is there */
+.wait .sides i { height: 2.75rem; width: 2.75rem; border-radius: 6px } .wait .sides i + i { height: 18px; width: 38% } .wait i, .wait .top::before, .wait .need::before, .wait .stub::before { content: ""; background: var(--rule); border-radius: 4px } .wait .top::before { width: 34%; height: 14px } .wait .need::before { display: block; width: 82%; height: 14px; margin: 3px 0 }
+.wait .stub { background: none; border-color: var(--rule) } .wait .stub::before { grid-area: 1 / 1 / 3 / 2; width: 7rem; height: 30px } .wait .play, .wait .foot { visibility: hidden }
+/* the next games, with a side to press on each half */
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 13px } .game { display: grid; gap: 6px; align-items: center } .at { font-weight: 600; font-size: 0.8125rem } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.team { display: grid; grid-template: auto auto / auto 1fr auto; align-content: center; align-items: center; column-gap: 9px; border: 1px solid var(--edge); border-radius: var(--border-radius-md, 8px); background: var(--paper); padding: 7px 9px; text-align: left; font-weight: 400; min-width: 0 } .team .face { grid-row: 1 / 3; width: 2rem; height: 2rem } .team .nm { font-size: 1.125rem; grid-column: 2 / 4; -webkit-line-clamp: 2 } .pays { font-size: 0.75rem; color: var(--mut) }
+.chip { font: 750 0.9375rem/1 Display, Impact, sans-serif; background: var(--stock); color: var(--on-stock); border-radius: 2px; padding: 4px 8px 3px; --bite: radial-gradient(circle 3px at 0 50%, #0000 94%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 3px at 100% 50%, #0000 94%, #000) 100% 0 / 51% 100% no-repeat; -webkit-mask: var(--bite); mask: var(--bite) }
+main:not(.games) > .night, .games > .cut, .games .row { display: none } .wait.games .list { height: 18rem; background: repeating-linear-gradient(var(--rule) 0 3.25rem, #0000 0 4rem); border-radius: 8px }
+/* nothing to draw: one line, in the chat's own voice */
+.quiet { gap: 0 } .quiet .cut, .quiet .row, .quiet .foot { display: none } .quiet .told { color: var(--mut); padding: 4px 0 }
+
+/* with room for it, the gold half stands on the right */
+@media (min-width: 540px) {
+  :root { --low: 9.75rem } .tk { grid-template: auto / minmax(0, 1fr) var(--low); --bite: radial-gradient(circle 9px at calc(100% - var(--low)) 0, #0000 96%, #000) 0 0 / 100% 51% no-repeat, radial-gradient(circle 9px at calc(100% - var(--low)) 100%, #0000 96%, #000) 0 100% / 100% 51% no-repeat }
+  .in { padding: 16px 22px 18px } .sides { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)) } .pt { margin-left: 6px }
+  .stub { position: relative; border-top: 0; border-left: 2px dashed #2b1a0066; padding: 14px 32px 14px 16px; grid-template: none; justify-content: start; align-content: center; gap: 3px; min-height: 9.5rem } .stub > :nth-child(n) { grid-area: auto; justify-self: start; text-align: left } .stub > .play { position: absolute; inset: 0 9px 0 auto; writing-mode: vertical-rl; align-self: stretch; text-align: center; font-size: 0.6875rem; letter-spacing: .04em; padding: 0 }
+  .game { grid-template-columns: 8rem 1fr } .list { gap: 8px } .team { padding: 7px 11px } .team .nm { grid-column: 2 } .chip { grid-area: 1 / 3 / 3 / 4; font-size: 1.0625rem; padding: 6px 11px 5px }
+  .big.long { font-size: 1.5rem } .wait .stub::before { grid-area: auto }
+  .under { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px } .row { grid-auto-columns: auto } button { min-width: 7rem }
+}
+
+/* what moves: the ticket comes out of the printer, the stamp lands, a score changes. Each once, in under a second */
+@media (prefers-reduced-motion: no-preference) {
+  .print .tk { animation: print .75s var(--ease) } .land { animation: land .34s cubic-bezier(.3, 1.3, .5, 1) .3s backwards } .bump { animation: bump .5s var(--ease) } .track i, .queue i { transition: width .8s var(--ease), left .8s var(--ease) }
+}
+@keyframes print { from { clip-path: inset(100% 0 0); transform: translateY(-85%) } 70% { transform: translateY(3px) } to { clip-path: inset(0); transform: none } }
+@keyframes land { from { scale: 2.2; opacity: 0 } }
+@keyframes bump { 40% { scale: 1.25; color: var(--up) } }
+@media (forced-colors: active) { .tk, .track, .stub { border: 1px solid } .track i, .queue i { background: Highlight } }

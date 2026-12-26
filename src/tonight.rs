@@ -136,7 +136,7 @@ pub fn printed(o: &Order, g: Option<&Event>, now: i64) -> Html {
 
 /* ---------- the next games ---------- */
 /// What the buttons of the first page bet.
-const TASTE: f64 = 20.0;
+pub const TASTE: f64 = 20.0;
 /// Both sides can still win, and someone sells each of them.
 fn alive(l: &Line) -> bool { let ok = |p: f64| (0.05..=0.95).contains(&p); l.ask.is_some_and(ok) && l.bid.is_some_and(ok) }
 /// The next few games, soonest first, without the ones they're in already. Whatever is being played comes before them, and ends sooner.
@@ -149,7 +149,7 @@ fn side(e: &App, ev: &Event, l: &Line, long: bool, usd: f64) -> Option<Html> {
     Some(html! { button.team type="button" data-do="/api/order" data-body=(json!({ "cat": ev.cat, "event": ev.id, "slug": l.slug, "long": long, "how": "now", "usd": usd })) { (faces::pick(ev.cat, &team.name).svg("")) span.nm { (team.name) } b.chip data-n=(format!("{p:.4}")) { (cents(p)) } span.sm.pays { (money(usd)) " pays " (money(pays.round())) } } })
 }
 /// What to say while there are no games to show, or the games. Err: a sentence, and if they're only on their way.
-fn soon(e: &App, mine: &[&str], most: usize) -> Result<Vec<Event>, Option<&'static str>> {
+pub fn soon(e: &App, mine: &[&str], most: usize) -> Result<Vec<Event>, Option<&'static str>> {
     let got: Vec<_> = CATS.iter().filter(|c| !c.leagues.is_empty()).map(|c| e.m.ready(c)).collect();
     if got.iter().all(Result::is_err) { return Err(e.m.quiet(got.iter().all(|x| x.as_ref().is_err_and(|away| *away)))) }
     // A game can be over since its list came, and its score knows.
