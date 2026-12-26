@@ -88,11 +88,14 @@ export async function chat({ port, ws, ask }) {
   C.until = async (i, ok, ms = 15000) => { let t = ''; for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { t = await C.text(i).catch(() => ''); if (ok.test(t)) break; } return t; };
   /** A real press, on the button that says that, once the frame is high enough to show it. `times`: twice, for a hand that slips. */
   C.tap = async (i, text, times = 1) => {
-    // While the typeface arrives the card still moves, so it's pressed once it has stood still.
-    const spot = async () => { let r; for (let t = 0; t < 100 && !r; t++) { r = await C.js(i, (text) => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.replace(/\s+/g, ' ').includes(text) && b.offsetParent && b.parentNode.getAttribute('aria-busy') !== 'true'), r = b?.getBoundingClientRect(); return r && r.bottom <= innerHeight + 1 && [r.x + r.width / 2, r.y + r.height / 2]; }, text); if (!r) await sleep(50); } if (!r) throw Error(`no button “${text}” on: ${await C.text(i)}`);
-    const f = await C.top((i, y) => { const f = window.chat.cards[i].frame, at = f.getBoundingClientRect().y + y; if (at < 30 || at > innerHeight - 30) scrollBy(0, at - innerHeight / 2); const r = f.getBoundingClientRect(); return [r.x, r.y]; }, i, r[1]); return [f[0] + r[0], f[1] + r[1]]; };
-    let at = await spot(); for (let t = 0; t < 40; t++) { await sleep(80); const now = await spot(), still = now.every((x, k) => Math.abs(x - at[k]) < 1); at = now; if (still) break; }
-    for (let k = 1; k <= times; k++) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: k }, top);
+    // The typeface arrives and the card moves, or it grows and a slow computer's window learns of it late, and then a press lands beside the button. So it's pressed once it has stood still with the pointer on it, like a person would.
+    const find = () => C.js(i, (text) => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.replace(/\s+/g, ' ').includes(text) && b.offsetParent && b.parentNode.getAttribute('aria-busy') !== 'true'), r = b?.getBoundingClientRect(); return r && r.bottom <= innerHeight + 1 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, over: b.matches(':hover') } : null; }, text);
+    let b, was, to; for (let t = 0; t < 150; t++) {
+      b = await find(); if (b && was && b.over && Math.hypot(b.x - was.x, b.y - was.y) < 1) break; was = b;
+      if (b) { const f = await C.top((i, y) => { const f = window.chat.cards[i].frame, at = f.getBoundingClientRect().y + y; if (at < 30 || at > innerHeight - 30) scrollBy(0, at - innerHeight / 2); const r = f.getBoundingClientRect(); return [r.x, r.y]; }, i, b.y); to = { x: f[0] + b.x, y: f[1] + b.y }; await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...to }, top); } await sleep(60);
+    }
+    if (!b?.over) throw Error(`no button “${text}” ${b ? 'that anyone can press ' : ''}on: ${await C.text(i)}`);
+    for (let k = 1; k <= times; k++) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...to, button: 'left', clickCount: k }, top);
   };
   C.key = async (key) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Tab: 9 }[key], text: key === 'Enter' && type === 'keyDown' ? '\r' : undefined }, top); };
   /** The card as it is in the conversation, with a bit of the chat around it. */
